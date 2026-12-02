@@ -82,7 +82,7 @@ var Zotero_Preferences = {
 		Zotero_Preferences.General.init();
 		Zotero_Preferences.Advanced.init();
 
-		Zotero.Prefs.loadNamespace('proxies').then(function() {
+		Zotero.Prefs.loadNamespace(['proxies', 'proxyPDF']).then(function() {
 			Zotero_Preferences.Proxies.init();
 		});
 
@@ -444,8 +444,61 @@ Zotero_Preferences.Components.ProxySettings = class ProxySettings extends React.
 						<Zotero_Preferences.Components.Proxies transparent={this.state.transparent}/>
 					</div>
 				</div>
+				<div className="group">
+					<div className="group-title">{Zotero.getString('preferences_proxyPDF')}</div>
+					<div className="group-content">
+						<Zotero_Preferences.Components.ProxyPDFPreferences/>
+					</div>
+				</div>
 			</div>
 		)
+	}
+};
+
+/**
+ * Settings for fetching publisher PDFs through the institutional proxy when the saved page
+ * (e.g., a PubMed record) doesn't offer one. Not part of Zotero Connector; added 2026-12-02.
+ */
+Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences extends React.Component {
+	constructor(props) {
+		super(props);
+		this.state = {
+			enabled: Zotero.Prefs.get('proxyPDF.enabled'),
+			loginURL: Zotero.Prefs.get('proxyPDF.loginURL') || '',
+		};
+		this.handleEnabledChange = this.handleEnabledChange.bind(this);
+		this.handleLoginURLChange = this.handleLoginURLChange.bind(this);
+	}
+	
+	handleEnabledChange(event) {
+		let enabled = event.target.checked;
+		this.setState({ enabled });
+		Zotero.Prefs.set('proxyPDF.enabled', enabled);
+	}
+	
+	handleLoginURLChange(event) {
+		let loginURL = event.target.value.trim();
+		this.setState({ loginURL });
+		Zotero.Prefs.set('proxyPDF.loginURL', loginURL);
+	}
+	
+	render() {
+		let invalid = this.state.loginURL && !/^https:\/\/[^/]+\/\S*$/.test(this.state.loginURL);
+		return (
+			<div>
+				<p>{Zotero.getString('preferences_proxyPDF_description')}</p>
+				<p>
+					<label><input type="checkbox" id="proxyPDF-enabled" onChange={this.handleEnabledChange} defaultChecked={this.state.enabled}/>&nbsp;{Zotero.getString('preferences_proxyPDF_enabled')}</label>
+				</p>
+				<p>
+					<label htmlFor="proxyPDF-loginURL">{Zotero.getString('preferences_proxyPDF_loginURL')}</label><br/>
+					<input type="text" id="proxyPDF-loginURL" style={{width: "100%"}} disabled={!this.state.enabled}
+						placeholder="https://login.proxy.example.edu/login?url="
+						defaultValue={this.state.loginURL} onChange={this.handleLoginURLChange}/>
+				</p>
+				{invalid && <p style={{color: "red"}}>{Zotero.getString('preferences_proxyPDF_loginURL_invalid')}</p>}
+			</div>
+		);
 	}
 };
 
