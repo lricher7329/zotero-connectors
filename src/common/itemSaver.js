@@ -325,6 +325,8 @@ ItemSaver.prototype = {
 			if (attachment) {
 				// Kept so the reason is shown if the open-access lookup finds nothing either
 				attachment.proxyFailure = e.message || String(e);
+				// In the title too, so the reason can be read without hovering
+				attachment.title = `Full Text PDF (${attachment.proxyFailure})`;
 				if (!willTryResolver) {
 					attachmentCallback(attachment, false, attachment.proxyFailure);
 				}

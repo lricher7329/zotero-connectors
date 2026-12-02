@@ -265,6 +265,7 @@ describe('ProxyPDF', function () {
 						html: '<form action="/login">',
 					},
 				},
+				tabPage: { needsLogin: true },
 			});
 			assert.deepEqual(result, { needsLogin: true, reason: 'Library proxy sign-in needed' });
 			assert.equal(notified, 1);
@@ -319,6 +320,33 @@ describe('ProxyPDF', function () {
 				url: proxiedHost + '/care/article-pdf/8/5/491/1.pdf',
 				referrer: proxiedHost + '/care/article/8/5/491',
 			});
+		});
+
+		it("trusts the background tab over a direct request that hit the proxy's login page", async function () {
+			let { result, notified } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { responseURL: 'https://login.proxy.example.edu/login?qurl=x', html: '' },
+				},
+				tabPage: { pdfURL: proxiedHost + '/a.pdf', pageURL: proxiedHost + '/a' },
+			});
+			assert.deepEqual(result, { url: proxiedHost + '/a.pdf', referrer: proxiedHost + '/a' });
+			assert.equal(notified, 0);
+		});
+
+		it('uses the background tab when the direct request fails outright', async function () {
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { error: 'Failed to fetch' },
+				},
+				tabPage: { pdfURL: proxiedHost + '/a.pdf', pageURL: proxiedHost + '/a' },
+			});
+			assert.equal(result.url, proxiedHost + '/a.pdf');
 		});
 
 		it('reports an expired session found by the background tab', async function () {
@@ -544,7 +572,8 @@ describe('ProxyPDF', function () {
 			);
 			assert.deepEqual(progress, [
 				['Full Text PDF', 0],
-				['Full Text PDF', false, "No PDF link found on the publisher's page"],
+				["Full Text PDF (No PDF link found on the publisher's page)", false,
+					"No PDF link found on the publisher's page"],
 			]);
 		});
 

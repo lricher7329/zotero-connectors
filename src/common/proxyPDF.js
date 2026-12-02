@@ -91,26 +91,34 @@ Zotero.ProxyPDF = new function () {
 				return null;
 			}
 
+			// First a plain request, which is quick and opens nothing
 			Zotero.debug(`ProxyPDF: Loading ${proxiedLandingURL}`);
-			let xhr = await Zotero.HTTP.request("GET", proxiedLandingURL, {
-				responseType: "text",
-				timeout: REQUEST_TIMEOUT,
-				successCodes: false,
-			});
-			let pageURL = xhr.responseURL || proxiedLandingURL;
-			if (this._isLoginPage(pageURL)) {
-				Zotero.debug("ProxyPDF: Proxy session has expired");
-				if (onNeedsLogin) onNeedsLogin();
-				return { needsLogin: true, reason: REASON_LOGIN };
-			}
 			let pdfURL = null;
-			if (xhr.status >= 200 && xhr.status < 400) {
-				pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
+			let pageURL = '';
+			let directOutcome;
+			try {
+				let xhr = await Zotero.HTTP.request("GET", proxiedLandingURL, {
+					responseType: "text",
+					timeout: REQUEST_TIMEOUT,
+					successCodes: false,
+				});
+				pageURL = xhr.responseURL || '';
+				directOutcome = `HTTP ${xhr.status}`;
+				if (this._isLoginPage(pageURL)) {
+					directOutcome = 'proxy login page';
+				}
+				else if (xhr.status >= 200 && xhr.status < 400) {
+					pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
+				}
+			}
+			catch (e) {
+				directOutcome = String(e);
 			}
 			if (!pdfURL) {
-				// Many publishers answer a scripted request with a bot check (HTTP 403) that
-				// only a real page load gets past, so read the tag from a background tab
-				Zotero.debug(`ProxyPDF: No citation_pdf_url from a direct request (HTTP ${xhr.status}); trying a background tab`);
+				// A scripted request often doesn't get the real page: publishers answer it with a
+				// bot check (HTTP 403), and it may not carry the proxy session. A page load in a
+				// background tab is what the user's browser would do, so it has the final say.
+				Zotero.debug(`ProxyPDF: No citation_pdf_url from a direct request (${directOutcome}); trying a background tab`);
 				let page = await this._readLandingPageInTab(proxiedLandingURL);
 				if (page && page.needsLogin) {
 					Zotero.debug("ProxyPDF: Proxy session has expired");
