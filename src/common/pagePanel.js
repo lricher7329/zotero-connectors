@@ -36,6 +36,9 @@ Zotero.PagePanel = new function () {
 		noPDF: { text: '•', color: '#b26a00', string: 'pagePanel_inLibraryNoPDF' },
 	};
 
+	// Changed with each change to the card, so a report shows which build is running
+	const BUILD = '2026-12-02 card-7';
+
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
 		autoPDF: 'proxyPDF.enabled',
@@ -308,6 +311,50 @@ Zotero.PagePanel = new function () {
 	this._isHiddenSite = function (url) {
 		let host = this._getHost(url);
 		return !host || (Zotero.Prefs.get('panel.hiddenSites') || []).includes(host);
+	};
+
+	/**
+	 * For troubleshooting, from the service worker's console:
+	 *     await Zotero.PagePanel.diagnose()
+	 * Says, for each tab in front, what the card was told and whether the page has one.
+	 */
+	this.diagnose = async function () {
+		let report = {
+			build: BUILD,
+			enabled: Zotero.Prefs.get('panel.enabled'),
+			hiddenSites: Zotero.Prefs.get('panel.hiddenSites'),
+			collapsed: Zotero.Prefs.get('panel.collapsed'),
+			tabs: [],
+		};
+		for (let tab of await browser.tabs.query({ active: true })) {
+			if (!/^https?:/i.test(tab.url || '')) continue;
+			let entry = { host: this._getHost(tab.url), status: tab.status };
+			try {
+				entry.page = await this._readPage(tab);
+				let panel = await this.getPanel({ fresh: true, force: true }, tab);
+				entry.show = panel.show;
+				entry.siteHidden = panel.siteHidden;
+				let status = panel.status || {};
+				entry.ids = { doi: status.doi, pmid: status.pmid };
+				entry.zotero = {
+					online: status.online, plugin: status.plugin,
+					inLibrary: status.inLibrary, hasPDF: status.hasPDF,
+				};
+				entry.pageAnswers = await Promise.race([
+					Zotero.Messaging.sendMessage('ping', null, tab, 0).then(r => !!r),
+					Zotero.Promise.delay(2000).then(() => 'no answer'),
+				]);
+				entry.cardOnPage = await Promise.race([
+					Zotero.Messaging.sendMessage('pagePanel.show', null, tab, 0),
+					Zotero.Promise.delay(5000).then(() => 'no answer'),
+				]);
+			}
+			catch (e) {
+				entry.error = String(e);
+			}
+			report.tabs.push(entry);
+		}
+		return JSON.stringify(report, null, 1);
 	};
 
 	this.onTabRemoved = function (tabID) {
