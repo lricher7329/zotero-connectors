@@ -34,9 +34,22 @@
 	if (!isTopWindow) return;
 
 	const FRAME_WIDTH = 280;
+	const RETRY_DELAY = 2500;
 	let frame = null;
+	let retryTimer = null;
 
-	async function create() {
+	let creating = null;
+
+	function create() {
+		if (!creating) {
+			creating = _create().finally(() => {
+				creating = null;
+			});
+		}
+		return creating;
+	}
+
+	async function _create() {
 		if (frame) return;
 		let panel;
 		try {
@@ -47,6 +60,7 @@
 			return;
 		}
 		if (!panel || !panel.show || frame) return;
+		clearTimeout(retryTimer);
 		frame = new Zotero.Frame(
 			{
 				src: Zotero.getExtensionURL('pagePanel/pagePanel.html'),
@@ -76,15 +90,32 @@
 		frame = null;
 		return true;
 	});
-	// The background asks whether there is a card to open
-	Zotero.Messaging.addMessageListener('pagePanel.show', function () {
+	// The background asks for the card to be opened: a click on the toolbar button for an
+	// article already in the library. Make the card now if the page didn't have one yet.
+	Zotero.Messaging.addMessageListener('pagePanel.show', async function () {
+		if (!frame) {
+			await create();
+			if (frame) await frame.init().catch(() => {});
+		}
 		return !!frame;
 	});
 
+	// Some sites add their citation tags after the first parse, so look again once the page
+	// has loaded and a little after that
+	function start() {
+		create();
+		let again = () => {
+			if (!frame) retryTimer = setTimeout(create, RETRY_DELAY);
+			create();
+		};
+		if (document.readyState == 'complete') again();
+		else window.addEventListener('load', again, { once: true });
+	}
+
 	if (document.readyState == 'loading') {
-		document.addEventListener('DOMContentLoaded', create, { once: true });
+		document.addEventListener('DOMContentLoaded', start, { once: true });
 	}
 	else {
-		create();
+		start();
 	}
 })();
