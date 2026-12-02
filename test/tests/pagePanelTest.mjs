@@ -281,6 +281,17 @@ describe('PagePanel', function () {
 			assert.instanceOf(failed, Error);
 		});
 
+		it('asks Zotero to open a PDF or an item, and says when it could not', async function () {
+			let { results, calls } = await run({
+				steps: [['openInZotero', 'pdf', 'PDFKEY01']],
+			});
+			assert.deepEqual(calls, [['openItem', { itemKey: 'PDFKEY01', what: 'pdf' }]]);
+			// The stubbed answer has no { opened: true }
+			assert.equal(results[0], false);
+			({ results } = await run({ failStatus: 404, steps: [['openInZotero', 'item', 'ABCD1234']] }));
+			assert.equal(results[0], false);
+		});
+
 		it('can be hidden for a site', async function () {
 			let { calls, prefs } = await run({ steps: [['hideSite', TAB], ['hideSite', TAB]] });
 			assert.deepEqual(prefs['panel.hiddenSites'], ['www.nejm.org']);

@@ -204,6 +204,23 @@ Zotero.PagePanel = new function () {
 		return Zotero.Connector_Browser.saveFromPanel(tab);
 	};
 
+	/**
+	 * Have Zotero open a PDF in its reader ('pdf') or select an item in the library ('item')
+	 *
+	 * @return {Promise<Boolean>} False if Zotero couldn't be asked (an older plugin, or closed);
+	 *     the card then falls back to a zotero:// link
+	 */
+	this.openInZotero = async function (what, itemKey) {
+		try {
+			let result = await Zotero.Connector.callMethod('openItem', { itemKey, what });
+			return !!(result && result.opened);
+		}
+		catch (e) {
+			Zotero.debug(`PagePanel: Could not open ${itemKey} in Zotero: ${e}`);
+			return false;
+		}
+	};
+
 	this.openPublisher = async function (viaProxy, tab) {
 		return Zotero.ProxyPDF.openPublisherPage(tab, !!viaProxy);
 	};

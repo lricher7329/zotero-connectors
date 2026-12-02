@@ -235,6 +235,16 @@
 			else if (action == 'getPDF' || action == 'retryPDF') getPDF();
 		});
 		el.saveAgain.addEventListener('click', save);
+		// Ask Zotero directly, which needs no prompt from the browser and leaves no empty tab.
+		// The links' own zotero:// addresses are the fallback for an older plugin.
+		for (let [link, what, key] of [[el.openPDF, 'pdf', 'pdfKey'], [el.open, 'item', 'itemKey']]) {
+			link.addEventListener('click', async (event) => {
+				event.preventDefault();
+				if (!(await Zotero.PagePanel.openInZotero(what, panel.status[key]))) {
+					window.open(link.href, '_blank');
+				}
+			});
+		}
 		el.publisherProxy.addEventListener('click', () => Zotero.PagePanel.openPublisher(true));
 		el.publisher.addEventListener('click', () => Zotero.PagePanel.openPublisher(false));
 

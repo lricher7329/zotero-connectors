@@ -318,6 +318,9 @@ var MESSAGES = {
 			background: {minArgs: 1}
 		},
 		hideSite: true,
+		openInZotero: {
+			background: {minArgs: 2}
+		},
 		setSetting: {
 			background: {minArgs: 2}
 		},
