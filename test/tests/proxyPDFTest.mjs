@@ -387,7 +387,7 @@ describe('ProxyPDF', function () {
 					[proxiedLanding]: { pdfURL: null, notCovered: true, why: 'Site not available through the library proxy' },
 				} },
 			});
-			assert.deepEqual(result, { reason: 'Site not available through the library proxy' });
+			assert.match(result.reason, /^journal\.example\.org: Site not available through the library proxy \[without the proxy/);
 		});
 
 		it('uses the background tab when the direct request fails outright', async function () {

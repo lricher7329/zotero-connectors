@@ -104,6 +104,15 @@ Zotero.ProxyPDF = new function () {
 				return { url: proxiedPDFURL, referrer: found.pageURL };
 			}
 			let why = found.why;
+			let hostOf = (url) => {
+				try {
+					return new URL(url).host;
+				}
+				catch (e) {
+					return url;
+				}
+			};
+			if (found.notCovered) why = `${hostOf(landingURL)}: ${why}`;
 			if (found.notCovered && proxiedLandingURL != landingURL) {
 				// The proxy answered with a page of its own rather than the publisher's, which
 				// is what it does for a site the library hasn't set it up for. Load the page
@@ -111,6 +120,9 @@ Zotero.ProxyPDF = new function () {
 				Zotero.debug(`ProxyPDF: Proxy doesn't cover ${landingURL}; trying it directly`);
 				let open = await this._findPDFURL(landingURL);
 				let finalURL = open.pageURL;
+				if (!finalURL || this._sameHost(finalURL, landingURL)) {
+					why += ` [without the proxy the article stayed at ${hostOf(finalURL || landingURL)}: ${open.why || 'PDF link found'}]`;
+				}
 				if (finalURL && !this._sameHost(finalURL, landingURL)) {
 					// The DOI led to a forwarding address (e.g., linkinghub.elsevier.com) that
 					// the proxy doesn't know, but it may well serve the site behind it
@@ -126,7 +138,7 @@ Zotero.ProxyPDF = new function () {
 							let proxiedPDFURL = this._toProxy(second.pdfURL);
 							if (proxiedPDFURL) return { url: proxiedPDFURL, referrer: second.pageURL };
 						}
-						why = second.why;
+						why = `${hostOf(finalURL)}: ${second.why}`;
 					}
 				}
 				// Open-access journals are often not set up in the proxy, and need none
@@ -182,6 +194,8 @@ Zotero.ProxyPDF = new function () {
 									pageURL: location.href,
 									title: document.title,
 									hasPassword: !!document.querySelector('input[type="password"]'),
+									text: ((document.body && document.body.innerText) || '')
+										.replace(/\s+/g, ' ').trim().slice(0, 120),
 								};
 							},
 						});
@@ -189,6 +203,7 @@ Zotero.ProxyPDF = new function () {
 						if (page) {
 							last.title = page.title || '';
 							last.hasPassword = !!page.hasPassword;
+							last.text = page.text || '';
 							last.scriptError = '';
 						}
 					}
@@ -214,9 +229,11 @@ Zotero.ProxyPDF = new function () {
 			if (last.status == 'complete' && this._isLoginPage(last.url)) {
 				// The proxy's own page without a sign-in form: it has a session but won't
 				// serve this site
+				// What the proxy said goes in the reason, since its pages differ by library
+				let said = [last.title, last.text].filter(Boolean).join(' -- ');
 				return {
 					pdfURL: null, notCovered: true, finalURL: last.url,
-					why: "Site not available through the library proxy",
+					why: "Site not available through the library proxy" + (said ? ` (proxy said: ${said})` : ''),
 				};
 			}
 			return { pdfURL: null, finalURL: last.url, why: this._describeTabFailure(last) };
