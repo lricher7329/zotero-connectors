@@ -184,6 +184,7 @@ if (isTopWindow) {
 		if (frame) {
 			frame.style.display = 'none';
 			addEvent("hidden");
+			Zotero.PagePanelInject?.onSaveBox(false);
 		}
 		
 		// Stop delaying syncs when the frame closes
@@ -401,6 +402,8 @@ if (isTopWindow) {
 		if (!frameIsHidden) {
 			addEvent('shown');
 			iframe.style.display = 'block';
+			// The card shares this corner of the page and steps aside while saving
+			Zotero.PagePanelInject?.onSaveBox(true);
 		}
 		
 		// Delay syncs by 10 seconds at a time (specified in server_connector.js) while

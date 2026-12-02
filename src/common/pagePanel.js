@@ -147,7 +147,11 @@ Zotero.PagePanel = new function () {
 	 * @return {Promise<Object>} { show, status, hasProxy, collapsed }
 	 */
 	this.getPanel = async function (options, tab) {
-		if (!Zotero.Prefs.get('panel.enabled') || this._isHiddenSite(tab.url)) return { show: false };
+		// A click on the toolbar button asks for the card even on a site where it is hidden
+		let siteHidden = this._isHiddenSite(tab.url);
+		if (!Zotero.Prefs.get('panel.enabled') || (siteHidden && !(options && options.force))) {
+			return { show: false };
+		}
 		let status = await this.getStatus(options, tab);
 		this._setBadge(tab, status);
 		return {
@@ -155,6 +159,7 @@ Zotero.PagePanel = new function () {
 			status,
 			hasProxy: !!(Zotero.Prefs.get('proxyPDF.enabled') && Zotero.ProxyPDF._getLoginURL()),
 			collapsed: !!Zotero.Prefs.get('panel.collapsed'),
+			siteHidden,
 			settings: {
 				autoPDF: !!Zotero.Prefs.get(SETTINGS.autoPDF),
 				showCard: !!Zotero.Prefs.get(SETTINGS.showCard),
@@ -182,7 +187,7 @@ Zotero.PagePanel = new function () {
 	 */
 	this.acknowledge = async function (tab) {
 		try {
-			if (!Zotero.Prefs.get('panel.enabled') || this._isHiddenSite(tab.url)) return false;
+			if (!Zotero.Prefs.get('panel.enabled')) return false;
 			let status = await this.getStatus(tab);
 			if (!status.inLibrary) return false;
 			// The page says whether it has a card to open
@@ -265,15 +270,23 @@ Zotero.PagePanel = new function () {
 	};
 
 	/**
-	 * Stop showing the card on this page's site
+	 * Close the card on this page. It comes back on the next page, or when the toolbar button
+	 * is clicked for an article already in the library.
 	 */
-	this.hideSite = async function (tab) {
-		let host = this._getHost(tab.url);
-		let hidden = Zotero.Prefs.get('panel.hiddenSites') || [];
-		if (host && !hidden.includes(host)) {
-			Zotero.Prefs.set('panel.hiddenSites', hidden.concat(host));
-		}
+	this.close = async function (tab) {
 		return Zotero.Messaging.sendMessage('pagePanel.remove', null, tab, 0);
+	};
+
+	/**
+	 * Stop, or go back to, showing the card on this page's site
+	 */
+	this.setSiteHidden = async function (hide, tab) {
+		let host = this._getHost(tab.url);
+		if (!host) return;
+		let hidden = (Zotero.Prefs.get('panel.hiddenSites') || []).filter(h => h != host);
+		if (hide) hidden.push(host);
+		Zotero.Prefs.set('panel.hiddenSites', hidden);
+		if (hide) return this.close(tab);
 	};
 
 	/**

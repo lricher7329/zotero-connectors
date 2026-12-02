@@ -37,29 +37,34 @@
 	const RETRY_DELAY = 2500;
 	let frame = null;
 	let retryTimer = null;
+	// Closed with the card's x: stays away on this page until the toolbar button asks for it
+	let dismissed = false;
+	let saveBoxShown = false;
 
 	let creating = null;
 
-	function create() {
+	function create(force) {
+		if (dismissed && !force) return Promise.resolve();
 		if (!creating) {
-			creating = _create().finally(() => {
+			creating = _create(!!force).finally(() => {
 				creating = null;
 			});
 		}
 		return creating;
 	}
 
-	async function _create() {
+	async function _create(force) {
 		if (frame) return;
 		let panel;
 		try {
 			await Zotero.initDeferred.promise;
-			panel = await Zotero.PagePanel.getPanel({ fresh: true });
+			panel = await Zotero.PagePanel.getPanel({ fresh: true, force });
 		}
 		catch (e) {
 			return;
 		}
 		if (!panel || !panel.show || frame) return;
+		dismissed = false;
 		clearTimeout(retryTimer);
 		frame = new Zotero.Frame(
 			{
@@ -68,9 +73,11 @@
 				title: 'Zotero',
 			},
 			{
+				// The same corner as the save box, which takes its place while saving
 				position: 'fixed',
-				bottom: '16px',
-				right: '16px',
+				top: '15px',
+				right: '8px',
+				display: saveBoxShown ? 'none' : 'block',
 				width: FRAME_WIDTH + 'px',
 				height: '40px',
 				border: 'none',
@@ -88,13 +95,26 @@
 	Zotero.Messaging.addMessageListener('pagePanel.remove', function () {
 		if (frame) frame.remove();
 		frame = null;
+		dismissed = true;
 		return true;
 	});
+
+	// Called by the save box (progressWindow_inject.js) as it shows and hides
+	Zotero.PagePanelInject = {
+		onSaveBox(shown) {
+			saveBoxShown = shown;
+			if (frame && frame.frame) frame.frame.style.display = shown ? 'none' : 'block';
+			if (shown) return;
+			// The save may have changed what the card should say, or made a card worth showing
+			if (frame) Zotero.Messaging.sendToZoteroFrames('pagePanelFrame.refresh', []);
+			else create();
+		},
+	};
 	// The background asks for the card to be opened: a click on the toolbar button for an
 	// article already in the library. Make the card now if the page didn't have one yet.
 	Zotero.Messaging.addMessageListener('pagePanel.show', async function () {
 		if (!frame) {
-			await create();
+			await create(true);
 			if (frame) await frame.init().catch(() => {});
 		}
 		return !!frame;
@@ -105,15 +125,15 @@
 	function start() {
 		create();
 		let again = () => {
-			if (!frame) retryTimer = setTimeout(create, RETRY_DELAY);
+			if (!frame) retryTimer = setTimeout(() => create(), RETRY_DELAY);
 			create();
 		};
 		if (document.readyState == 'complete') again();
-		else window.addEventListener('load', again, { once: true });
+		else window.addEventListener('load', () => again(), { once: true });
 	}
 
 	if (document.readyState == 'loading') {
-		document.addEventListener('DOMContentLoaded', start, { once: true });
+		document.addEventListener('DOMContentLoaded', () => start(), { once: true });
 	}
 	else {
 		start();

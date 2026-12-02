@@ -317,7 +317,10 @@ var MESSAGES = {
 		setCollapsed: {
 			background: {minArgs: 1}
 		},
-		hideSite: true,
+		close: true,
+		setSiteHidden: {
+			background: {minArgs: 1}
+		},
 		filing: {
 			background: {minArgs: 2}
 		},

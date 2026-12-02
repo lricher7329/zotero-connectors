@@ -779,6 +779,12 @@
 	"pagePanel_hideOnSite": {
 		"message": "Don't show on this site"
 	},
+	"pagePanel_showOnSite": {
+		"message": "Show on this site again"
+	},
+	"pagePanel_close": {
+		"message": "Close"
+	},
 	"pagePanel_reason_no_doi": {
 		"message": "The item has no DOI, which the PDF queue needs."
 	},

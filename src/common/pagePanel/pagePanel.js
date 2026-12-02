@@ -126,6 +126,7 @@
 		el.open.textContent = getString(canOpenPDF ? 'showInLibrary' : 'openInZotero');
 		if (view.canOpen) el.open.href = 'zotero://select/library/items/' + status.itemKey;
 		el.settings.hidden = !settingsOpen;
+		el.siteHidden.textContent = getString(panel.siteHidden ? 'showOnSite' : 'hideOnSite');
 		el.filingToggle.hidden = !(status.inLibrary && status.plugin !== false);
 		// The picker belongs to one item; a different one on screen closes it
 		if (filing && filingFor != status.itemKey) filing = null;
@@ -286,12 +287,12 @@
 			['saveAgain', 'save-again'], ['publisherProxy', 'publisher-proxy'], ['publisher', 'publisher'],
 			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
 			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
-			['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
+			['siteHidden', 'site-hidden'], ['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
 			['tags', 'tags'], ['addTags', 'add-tags'], ['filingMessage', 'filing-message'], ['apply', 'apply'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
-		el.close.title = getString('hideOnSite');
+		el.close.title = getString('close');
 		el.openPDF.textContent = getString('openPDF');
 		el.filingToggle.textContent = getString('filing');
 		el.addTags.placeholder = getString('addTags');
@@ -306,7 +307,12 @@
 
 		el.collapse.addEventListener('click', () => setCollapsed(!panel.collapsed));
 		el.status.addEventListener('click', () => panel.collapsed && setCollapsed(false));
-		el.close.addEventListener('click', () => Zotero.PagePanel.hideSite());
+		el.close.addEventListener('click', () => Zotero.PagePanel.close());
+		el.siteHidden.addEventListener('click', () => {
+			panel.siteHidden = !panel.siteHidden;
+			Zotero.PagePanel.setSiteHidden(panel.siteHidden);
+			render();
+		});
 		el.gear.addEventListener('click', () => {
 			settingsOpen = !settingsOpen;
 			if (settingsOpen) filing = null;
@@ -344,6 +350,13 @@
 		el.publisherProxy.addEventListener('click', () => Zotero.PagePanel.openPublisher(true));
 		el.publisher.addEventListener('click', () => Zotero.PagePanel.openPublisher(false));
 
+		// The save box has closed: the save may have changed the answer
+		Zotero.Messaging.addMessageListener('pagePanelFrame.refresh', function () {
+			if (!panel) return;
+			// Zotero may still be writing the item, so ask now and once more shortly after
+			refresh(true).catch(() => {});
+			setTimeout(() => refresh(true).catch(() => {}), 3000);
+		});
 		// A click on the toolbar button for an article already in the library
 		Zotero.Messaging.addMessageListener('pagePanelFrame.show', async function () {
 			if (!panel) return;

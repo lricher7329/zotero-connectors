@@ -256,11 +256,17 @@ describe('PagePanel', function () {
 			assert.deepEqual(calls.map(c => c[0]), ['libraryStatus', 'pagePanel.show', 'pagePanelFrame.show']);
 		});
 
+		it('takes the click on a site where the card is hidden, too', async function () {
+			let { results } = await run({
+				answer: HELD, prefs: { 'panel.hiddenSites': ['www.nejm.org'] }, steps: [['acknowledge', TAB]],
+			});
+			assert.equal(results[0], true);
+		});
+
 		it('leaves the click to the save otherwise', async function () {
 			for (let s of [
 				{ answer: { inLibrary: false } },
 				{ answer: HELD, hasCard: false },
-				{ answer: HELD, prefs: { 'panel.hiddenSites': ['www.nejm.org'] } },
 				{ offline: true },
 			]) {
 				let { results, calls } = await run(Object.assign({ steps: [['acknowledge', TAB]] }, s));
@@ -309,10 +315,24 @@ describe('PagePanel', function () {
 			}
 		});
 
-		it('can be hidden for a site', async function () {
-			let { calls, prefs } = await run({ steps: [['hideSite', TAB], ['hideSite', TAB]] });
+		it('can be closed for the page, or hidden for the site and brought back', async function () {
+			let { calls, prefs, results } = await run({
+				answer: HELD,
+				steps: [
+					['close', TAB],
+					['setSiteHidden', true, TAB], ['setSiteHidden', true, TAB],
+					['getPanel', {}, TAB], ['getPanel', { force: true }, TAB],
+				],
+			});
 			assert.deepEqual(prefs['panel.hiddenSites'], ['www.nejm.org']);
-			assert.equal(calls[0][0], 'pagePanel.remove');
+			assert.deepEqual(calls.filter(c => c[0] == 'pagePanel.remove').length, 3);
+			assert.equal(results[3].show, false);
+			assert.include(results[4], { show: true, siteHidden: true });
+			({ prefs } = await run({
+				prefs: { 'panel.hiddenSites': ['a.org', 'www.nejm.org'] },
+				steps: [['setSiteHidden', false, TAB]],
+			}));
+			assert.deepEqual(prefs['panel.hiddenSites'], ['a.org']);
 		});
 	});
 
@@ -500,6 +520,82 @@ describe('PagePanel', function () {
 			card = await show(Object.assign({}, STATUS, HELD), { hasProxy: false });
 			assert.isFalse(card.publisherProxy);
 			assert.isTrue(card.publisher);
+		});
+	});
+
+	describe('on a page', function () {
+		let tab = new Tab();
+
+		before(async function () {
+			await background(function (held) {
+				sinon.stub(Zotero.PagePanel, '_readPage').resolves({ doi: '10.1056/NEJMoa0900854' });
+				sinon.stub(Zotero.Connector, 'checkIsOnline').resolves(true);
+				sinon.stub(Zotero.Connector, 'callMethod').callsFake(async (method) => {
+					return method == 'libraryStatus' ? held : {};
+				});
+				Zotero.PagePanel._cache.clear();
+			}, HELD);
+			await tab.init(getExtensionURL('test/data/article-with-doi.html'));
+		});
+
+		after(async function () {
+			await background(function () {
+				Zotero.PagePanel._readPage.restore();
+				Zotero.Connector.checkIsOnline.restore();
+				Zotero.Connector.callMethod.restore();
+				Zotero.PagePanel._cache.clear();
+			});
+			await tab.close();
+		});
+
+		it('puts the card on the page and fills it in', async function () {
+			let frame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'), { timeout: 5000 });
+			await frame.waitForFunction(() => !document.getElementById('card').hidden, { timeout: 5000 });
+			assert.equal(
+				await frame.evaluate(() => document.getElementById('status').textContent),
+				'In Library · PDF ✓'
+			);
+		});
+
+		it('sits in the save box\'s corner and steps aside while it is shown', async function () {
+			let read = () => tab.run(function () {
+				// The frame is in a closed shadow root, so ask the page script's own handle
+				return Zotero.Messaging.receiveMessage(['pagePanel.show']);
+			});
+			assert.isTrue(await read());
+			let style = async () => {
+				let frame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'));
+				let element = await frame.frameElement();
+				return element.evaluate(node => ({ display: node.style.display, top: node.style.top, right: node.style.right }));
+			};
+			assert.deepEqual(await style(), { display: 'block', top: '15px', right: '8px' });
+			await tab.run(() => Zotero.PagePanelInject.onSaveBox(true));
+			assert.equal((await style()).display, 'none');
+			await tab.run(() => Zotero.PagePanelInject.onSaveBox(false));
+			assert.equal((await style()).display, 'block');
+		});
+
+		it('closes with its x and comes back when the button is clicked', async function () {
+			let frame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'));
+			await frame.evaluate(() => document.getElementById('close').click());
+			await tab.page.waitForFunction(() => true);
+			for (let i = 0; i < 20 && tab.page.frames().some(f => f.url().includes('pagePanel/')); i++) {
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
+			assert.isFalse(tab.page.frames().some(f => f.url().includes('pagePanel/')));
+			let taken = await background(async function (tabId) {
+				return Zotero.PagePanel.acknowledge(await browser.tabs.get(tabId));
+			}, tab.tabId);
+			assert.isTrue(taken);
+			assert.isTrue(tab.page.frames().some(f => f.url().includes('pagePanel/')));
+		});
+
+		it('opens the card instead of saving when the button is clicked', async function () {
+			let taken = await background(async function (tabId) {
+				let tab = await browser.tabs.get(tabId);
+				return Zotero.PagePanel.acknowledge(tab);
+			}, tab.tabId);
+			assert.isTrue(taken);
 		});
 	});
 
