@@ -300,6 +300,28 @@ Zotero.ProxyPDF = new function () {
 	};
 
 	/**
+	 * Some publishers advertise a reader page as the article's PDF. Return the address of the
+	 * file itself where we know it, or the URL unchanged.
+	 */
+	this._toFileURL = function (pdfURL) {
+		try {
+			let url = new URL(pdfURL);
+			// Wiley Online Library, directly or as a proxy-rewritten host: /doi/pdf/ and
+			// /doi/epdf/ are reader pages, /doi/pdfdirect/ is the file
+			if (/(^|[.-])onlinelibrary[.-]wiley[.-]com([.-]|$)/i.test(url.hostname)) {
+				let path = url.pathname.replace(/^\/doi\/(?:pdf|epdf)\//, '/doi/pdfdirect/');
+				if (path != url.pathname) {
+					url.pathname = path;
+					url.search = '?download=true';
+					return url.href;
+				}
+			}
+		}
+		catch (e) {}
+		return pdfURL;
+	};
+
+	/**
 	 * @return {String|null} The ScienceDirect page for an Elsevier forwarding address
 	 *     (https://linkinghub.elsevier.com/retrieve/pii/S0022347611013321), or null
 	 */
@@ -332,7 +354,7 @@ Zotero.ProxyPDF = new function () {
 			}
 			else if (xhr.status >= 200 && xhr.status < 400) {
 				let pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
-				if (pdfURL) return { pdfURL, pageURL };
+				if (pdfURL) return { pdfURL: this._toFileURL(pdfURL), pageURL };
 			}
 		}
 		catch (e) {
@@ -347,7 +369,7 @@ Zotero.ProxyPDF = new function () {
 		if (page && page.pdfURL) {
 			try {
 				let pdfURL = new URL(page.pdfURL, page.pageURL).href;
-				if (/^https?:/.test(pdfURL)) return { pdfURL, pageURL: page.pageURL };
+				if (/^https?:/.test(pdfURL)) return { pdfURL: this._toFileURL(pdfURL), pageURL: page.pageURL };
 			}
 			catch (e) {}
 		}
