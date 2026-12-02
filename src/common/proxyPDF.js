@@ -277,8 +277,7 @@ Zotero.ProxyPDF = new function () {
 				if (Date.now() - loadedAt > this._tabSettleTime) break;
 			}
 			Zotero.debug(`ProxyPDF: Background tab found no citation_pdf_url: ${JSON.stringify(last)}`);
-			// A sign-in form, on the proxy or on the single sign-on it hands over to
-			if (last.hasPassword) return { needsLogin: true };
+			if (last.hasPassword && this._isSignInPage(url, last.url)) return { needsLogin: true };
 			if (last.status == 'complete' && this._isLoginPage(last.url)) {
 				// The proxy's own page without a sign-in form: it has a session but won't
 				// serve this site
@@ -379,6 +378,32 @@ Zotero.ProxyPDF = new function () {
 			// Where the browser ended up, which may be several page-level redirects on
 			pageURL: (page && page.finalURL) || '',
 		};
+	};
+
+	/**
+	 * Whether a page with a password field is the library's sign-in, rather than a publisher
+	 * page that merely has its own sign-in form in the header (as SAGE's do)
+	 *
+	 * @param {String} requestedURL - What the tab was opened at
+	 * @param {String} finalURL - Where it ended up
+	 */
+	this._isSignInPage = function (requestedURL, finalURL) {
+		// The proxy's own page
+		if (this._isLoginPage(finalURL)) return true;
+		let loginURL = this._getLoginURL();
+		// Only a request sent to the proxy's login link can end at the library's sign-on
+		if (!loginURL || !requestedURL.startsWith(loginURL)) return false;
+		// A publisher page served through the proxy: the session is fine
+		if (this._isProxyHost(finalURL, loginURL)) return false;
+		// The proxy passed us on to the site itself, unproxied
+		let target = requestedURL.slice(loginURL.length);
+		try {
+			target = /^https?%3A/i.test(target) ? decodeURIComponent(target) : target;
+			if (this._sameHost(target, finalURL)) return false;
+		}
+		catch (e) {}
+		// Somewhere else with a password field: the single sign-on the proxy hands over to
+		return true;
 	};
 
 	/**

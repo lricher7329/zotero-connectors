@@ -72,6 +72,14 @@ Zotero.PDFQueueWorker = new function () {
 	 */
 	this.listen = function () {
 		if (!this._hasAlarms()) return;
+		// Installing, updating or reloading the extension lifts a pause, so a fix for whatever
+		// caused it can be tried at once
+		if (chrome.runtime && chrome.runtime.onInstalled) {
+			chrome.runtime.onInstalled.addListener(async () => {
+				await Zotero.initDeferred.promise;
+				Zotero.Prefs.set('proxyPDF.queue.pausedUntil', 0);
+			});
+		}
 		chrome.alarms.onAlarm.addListener(async (alarm) => {
 			if (alarm.name != ALARM_NAME) return;
 			await Zotero.initDeferred.promise;

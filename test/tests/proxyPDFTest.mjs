@@ -580,6 +580,14 @@ describe('ProxyPDF', function () {
 			assert.deepEqual(result, { needsLogin: true });
 		});
 
+		it("doesn't take a publisher page's own sign-in form for the library's", async function () {
+			let { result } = await readWith([
+				{ status: 'complete', url: page, hasPassword: true },
+			]);
+			assert.equal(result.why, 'No PDF link on journal-example-org.proxy.example.edu');
+			assert.notProperty(result, 'needsLogin');
+		});
+
 		it("reports the proxy's own page without a sign-in form as a site it doesn't cover", async function () {
 			let { result } = await readWith([
 				{ status: 'complete', url: 'https://login.login.proxy.example.edu/login?url=x' },
