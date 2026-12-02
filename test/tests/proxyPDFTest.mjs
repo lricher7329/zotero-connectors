@@ -151,8 +151,8 @@ describe('ProxyPDF', function () {
 				'https://journal-example-org.proxy.example.edu/a.pdf',
 				'https://journal-example-org.login.proxy.example.edu/a.pdf',
 				'https://login.proxy.example.edu/login?url=x',
-				LOGIN_URL + encodeURIComponent('https://journal.example.org/a.pdf'),
-				LOGIN_URL + encodeURIComponent('https://notproxy.example.edu/a.pdf'),
+				LOGIN_URL + 'https://journal.example.org/a.pdf',
+				LOGIN_URL + 'https://notproxy.example.edu/a.pdf',
 			]);
 		});
 	});
@@ -188,7 +188,7 @@ describe('ProxyPDF', function () {
 	describe('resolve', function () {
 		const item = { DOI: '10.2337/diacare.8.5.491' };
 		const landing = 'https://journal.example.org/content/8/5/491';
-		const proxiedLanding = LOGIN_URL + encodeURIComponent(landing);
+		const proxiedLanding = LOGIN_URL + landing;
 		const proxiedHost = 'https://journal-example-org.proxy.example.edu';
 
 		it('returns null without requests when disabled', async function () {
@@ -232,7 +232,7 @@ describe('ProxyPDF', function () {
 				},
 			});
 			assert.deepEqual(result, {
-				url: LOGIN_URL + encodeURIComponent('https://journal.example.org/content/8/5/491.full.pdf'),
+				url: LOGIN_URL + 'https://journal.example.org/content/8/5/491.full.pdf',
 				referrer: proxiedHost + '/content/8/5/491',
 			});
 			assert.deepEqual(requested, ['https://doi.org/10.2337/diacare.8.5.491', proxiedLanding]);
@@ -240,7 +240,7 @@ describe('ProxyPDF', function () {
 		});
 
 		it('falls back to the DOI URL when the publisher cannot be reached directly', async function () {
-			let proxiedDOI = LOGIN_URL + encodeURIComponent('https://doi.org/10.2337/diacare.8.5.491');
+			let proxiedDOI = LOGIN_URL + 'https://doi.org/10.2337/diacare.8.5.491';
 			let { result } = await resolveWith({
 				item,
 				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
@@ -358,7 +358,7 @@ describe('ProxyPDF', function () {
 
 		it("goes through the proxy to the site a forwarding address leads to", async function () {
 			let article = 'https://www.publisher.example.com/article/S1';
-			let proxiedArticle = LOGIN_URL + encodeURIComponent(article);
+			let proxiedArticle = LOGIN_URL + article;
 			let { result } = await resolveWith({
 				item,
 				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
@@ -380,7 +380,7 @@ describe('ProxyPDF', function () {
 		it('tries ScienceDirect first for an Elsevier forwarding address', async function () {
 			let forwarding = 'https://linkinghub.elsevier.com/retrieve/pii/S0022-3476(11)01332-1';
 			let sd = 'https://www.sciencedirect.com/science/article/pii/S0022347611013321';
-			let proxiedSD = LOGIN_URL + encodeURIComponent(sd);
+			let proxiedSD = LOGIN_URL + sd;
 			let sdHost = 'https://www-sciencedirect-com.proxy.example.edu';
 			let { result, requested } = await resolveWith({
 				item,
@@ -397,7 +397,7 @@ describe('ProxyPDF', function () {
 				url: sdHost + '/pdfft/main.pdf',
 				referrer: sdHost + '/science/article/pii/S0022347611013321',
 			});
-			assert.notInclude(requested, LOGIN_URL + encodeURIComponent(forwarding));
+			assert.notInclude(requested, LOGIN_URL + forwarding);
 		});
 
 		it("gives the proxy's reason when the site isn't covered and has no open PDF", async function () {
@@ -441,6 +441,23 @@ describe('ProxyPDF', function () {
 			});
 			assert.deepEqual(result, { needsLogin: true, reason: 'Library proxy sign-in needed' });
 			assert.equal(notified, 1);
+		});
+
+		it('encodes the address for a qurl= login URL', async function () {
+			let qurl = 'https://login.proxy.example.edu/login?qurl=';
+			let { result, requested } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': qurl },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[qurl + encodeURIComponent(landing)]: {
+						responseURL: proxiedHost + '/a',
+						html: '<meta name="citation_pdf_url" content="/a.pdf">',
+					},
+				},
+			});
+			assert.equal(result.url, proxiedHost + '/a.pdf');
+			assert.include(requested, qurl + encodeURIComponent(landing));
 		});
 
 		it('rejects a login URL that is not https', async function () {

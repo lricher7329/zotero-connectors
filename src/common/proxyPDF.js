@@ -408,7 +408,13 @@ Zotero.ProxyPDF = new function () {
 		if (proxied) return proxied;
 
 		// The proxy's login URL, which redirects to the proxied page when a session exists
-		if (loginURL) return loginURL + encodeURIComponent(url);
+		if (loginURL) {
+			// EZproxy's "url=" takes the address as it is -- an encoded one isn't recognised,
+			// and the proxy shows its menu instead. Its "qurl=" is the form that takes an
+			// encoded address, as do other proxies' parameters.
+			let asIs = /[?&]url=$/i.test(loginURL);
+			return loginURL + (asIs ? url : encodeURIComponent(url));
+		}
 		return false;
 	};
 
