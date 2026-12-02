@@ -219,9 +219,28 @@ Zotero.ProxyPDF = new function () {
 								let meta = document.querySelector('meta[name="citation_pdf_url" i]');
 								let pdfURL = meta ? meta.getAttribute('content') : null;
 								if (!pdfURL) {
-									// ScienceDirect's "View PDF" link
+									// Pages without the tag: ScienceDirect's "View PDF" link, then
+									// the PDF link of Atypon sites (NEJM, Wiley, Taylor & Francis,
+									// SAGE), which is /doi/pdf/<DOI> or a variant of it. Only a
+									// link to this article's own DOI counts, not one to a cited
+									// or related article.
 									let link = document.querySelector('a[href*="/pdfft?"]');
-									if (link) pdfURL = link.href;
+									if (!link) {
+										let m = location.pathname.match(/\/doi\/(?:full\/|abs\/|epdf\/)?(10\.\d{4,9}\/[^?#]+)/);
+										let doi = m && decodeURIComponent(m[1]).toLowerCase();
+										if (doi) {
+											link = Array.from(document.querySelectorAll(
+												'a[href*="/doi/pdf/"], a[href*="/doi/pdfdirect/"], a[href*="/doi/epdf/"]'
+											)).find((a) => {
+												let path = decodeURIComponent(new URL(a.href).pathname).toLowerCase();
+												return path.endsWith('/' + doi);
+											});
+										}
+									}
+									if (link) {
+										// The reader page (epdf) has the file itself at pdf
+										pdfURL = link.href.replace('/doi/epdf/', '/doi/pdf/');
+									}
 								}
 								return {
 									pdfURL,
