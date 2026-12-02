@@ -440,8 +440,13 @@ describe('ProxyPDF', function () {
 
 		it('gives up on a loaded page that never shows the tag, and closes the tab', async function () {
 			let { result, removed } = await readWith([{ status: 'complete', url: page }]);
-			assert.isNull(result);
+			assert.deepEqual(result, { pdfURL: null, why: 'No PDF link on journal-example-org.proxy.example.edu' });
 			assert.deepEqual(removed, [99]);
+		});
+
+		it('reads the tag while the page is still loading', async function () {
+			let { result } = await readWith([{ status: 'loading', url: page, pdfURL: '/article.pdf' }]);
+			assert.deepEqual(result, { pdfURL: '/article.pdf', pageURL: page });
 		});
 
 		it('reports the proxy login page, and closes the tab', async function () {

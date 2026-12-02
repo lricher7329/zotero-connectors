@@ -39,11 +39,11 @@ Zotero.ProxyPDF = new function () {
 	const REASON_LOGIN = "Library proxy sign-in needed";
 
 	// Timings for reading the landing page in a background tab (properties so tests can shorten them)
-	this._tabTimeout = 30000;
+	this._tabTimeout = 45000;
 	this._tabPollInterval = 1000;
 	// How long a fully loaded page gets to show the tag before we give up on it. Covers
 	// bot-check interstitials that reload into the real page.
-	this._tabSettleTime = 8000;
+	this._tabSettleTime = 12000;
 
 	/**
 	 * @param {Object} item - Needs only `DOI` and/or `extra`
@@ -96,6 +96,7 @@ Zotero.ProxyPDF = new function () {
 			let pdfURL = null;
 			let pageURL = '';
 			let directOutcome;
+			let why = "No PDF link found on the publisher's page";
 			try {
 				let xhr = await Zotero.HTTP.request("GET", proxiedLandingURL, {
 					responseType: "text",
@@ -125,6 +126,7 @@ Zotero.ProxyPDF = new function () {
 					if (onNeedsLogin) onNeedsLogin();
 					return { needsLogin: true, reason: REASON_LOGIN };
 				}
+				if (page && page.why) why = page.why;
 				if (page && page.pdfURL) {
 					pageURL = page.pageURL;
 					try {
@@ -135,7 +137,7 @@ Zotero.ProxyPDF = new function () {
 			}
 			if (!pdfURL || !/^https?:/.test(pdfURL)) {
 				Zotero.debug(`ProxyPDF: No citation_pdf_url on ${pageURL}`);
-				return { reason: "No PDF link found on the publisher's page" };
+				return { reason: why };
 			}
 			let proxiedPDFURL = this._toProxy(pdfURL);
 			if (!proxiedPDFURL) return null;
@@ -164,35 +166,53 @@ Zotero.ProxyPDF = new function () {
 		try {
 			let deadline = Date.now() + this._tabTimeout;
 			let loadedAt = null;
+			let last = { status: '', url: '', title: '', scriptError: '' };
 			while (Date.now() < deadline) {
 				await new Promise(resolve => setTimeout(resolve, this._tabPollInterval));
 				let current = await browser.tabs.get(tab.id);
-				if (current.status != 'complete') {
+				last.status = current.status;
+				last.url = current.url || last.url;
+				let loaded = current.status == 'complete';
+				if (loaded && this._isLoginPage(current.url)) return { needsLogin: true };
+
+				// The tag is in the page's head, so it can be read while the rest of the page
+				// (ads, trackers) is still loading -- in a background tab that can take minutes
+				let page = null;
+				if (/^https?:/.test(current.url || '') && !this._isLoginPage(current.url)) {
+					try {
+						let results = await browser.scripting.executeScript({
+							target: { tabId: tab.id },
+							func: function () {
+								let meta = document.querySelector('meta[name="citation_pdf_url" i]');
+								return {
+									pdfURL: meta ? meta.getAttribute('content') : null,
+									pageURL: location.href,
+									title: document.title,
+								};
+							},
+						});
+						page = results && results[0] && results[0].result;
+						if (page) {
+							last.title = page.title || '';
+							last.scriptError = '';
+						}
+					}
+					catch (e) {
+						// Page navigated away mid-check (e.g., a bot check redirecting); try again
+						last.scriptError = e.message || String(e);
+					}
+				}
+				if (page && page.pdfURL) return { pdfURL: page.pdfURL, pageURL: page.pageURL };
+
+				if (!loaded) {
 					loadedAt = null;
 					continue;
 				}
-				if (this._isLoginPage(current.url)) return { needsLogin: true };
-
-				let page = null;
-				try {
-					let results = await browser.scripting.executeScript({
-						target: { tabId: tab.id },
-						func: function () {
-							let meta = document.querySelector('meta[name="citation_pdf_url" i]');
-							return { pdfURL: meta ? meta.getAttribute('content') : null, pageURL: location.href };
-						},
-					});
-					page = results && results[0] && results[0].result;
-				}
-				catch (e) {
-					// Page navigated away mid-check (e.g., a bot check redirecting); try again
-				}
-				if (page && page.pdfURL) return page;
-
 				if (!loadedAt) loadedAt = Date.now();
-				if (Date.now() - loadedAt > this._tabSettleTime) return null;
+				if (Date.now() - loadedAt > this._tabSettleTime) break;
 			}
-			return null;
+			Zotero.debug(`ProxyPDF: Background tab found no citation_pdf_url: ${JSON.stringify(last)}`);
+			return { pdfURL: null, why: this._describeTabFailure(last) };
 		}
 		finally {
 			try {
@@ -200,6 +220,23 @@ Zotero.ProxyPDF = new function () {
 			}
 			catch (e) {}
 		}
+	};
+
+	/**
+	 * A short reason, for the progress window, for a background tab that gave no PDF link
+	 */
+	this._describeTabFailure = function (last) {
+		let host = '';
+		try {
+			host = new URL(last.url).host;
+		}
+		catch (e) {}
+		if (/just a moment|attention required|verify you are human|access denied/i.test(last.title)) {
+			return `Bot check on ${host}`;
+		}
+		if (last.scriptError) return `Could not read ${host || 'page'}: ${last.scriptError}`;
+		if (last.status != 'complete' && !last.title) return `Page did not load: ${host || 'no address'}`;
+		return `No PDF link on ${host}`;
 	};
 
 	/**
