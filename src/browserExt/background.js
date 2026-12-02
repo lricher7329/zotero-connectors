@@ -776,6 +776,10 @@ Zotero.Connector_Browser = new function() {
 			_showCopyUnproxiedURLCopyContextMenuItem(url);
 		}
 		
+		if (!isPDF) {
+			_showPublisherContextMenuItems();
+		}
+		
 		if (!Zotero.isChromium) {
 			_showPreferencesContextMenuItem();
 			_showTabContextMenuItem();
@@ -802,6 +806,12 @@ Zotero.Connector_Browser = new function() {
 		},
 		"zotero-context-menu-pdf-save": function (info, tab) {
 			Zotero.Connector_Browser.saveAsWebpage(tab);
+		},
+		"zotero-context-menu-publisher-proxy": function (info, tab) {
+			return Zotero.ProxyPDF.openPublisherPage(tab, true);
+		},
+		"zotero-context-menu-publisher": function (info, tab) {
+			return Zotero.ProxyPDF.openPublisherPage(tab, false);
 		},
 		"zotero-context-menu-preferences": function () {
 			browser.tabs.create({url: browser.runtime.getURL('preferences/preferences.html')});
@@ -1025,6 +1035,24 @@ Zotero.Connector_Browser = new function() {
 				contexts: ['page', ...buttonContext]
 			});
 		}
+	}
+
+	// The manual route to full text: the publisher's page for the article on this page,
+	// through the library proxy or directly
+	function _showPublisherContextMenuItems() {
+		if (!Zotero.ProxyPDF || !Zotero.Prefs.get('proxyPDF.enabled')) return;
+		if (Zotero.ProxyPDF._getLoginURL()) {
+			browser.contextMenus.create({
+				id: "zotero-context-menu-publisher-proxy",
+				title: Zotero.getString('goToPublisherWithProxy'),
+				contexts: ['page', ...buttonContext]
+			});
+		}
+		browser.contextMenus.create({
+			id: "zotero-context-menu-publisher",
+			title: Zotero.getString('goToPublisher'),
+			contexts: ['page', ...buttonContext]
+		});
 	}
 
 	function _showCopyUnproxiedURLCopyContextMenuItem(url) {

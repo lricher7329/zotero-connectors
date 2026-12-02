@@ -322,6 +322,77 @@ Zotero.ProxyPDF = new function () {
 	};
 
 	/**
+	 * Where to send the user to read an article on the publisher's site -- the manual route
+	 * for when the PDF can't be fetched automatically
+	 *
+	 * @param {String|null} doi - The article's DOI, if the page gave one
+	 * @param {String} pageURL - The page the user is on, used when there's no DOI
+	 * @param {Boolean} viaProxy - Go through the library proxy
+	 * @return {Promise<String|null>} The address to open, or null if there is nowhere to go
+	 */
+	this.getPublisherURL = async function (doi, pageURL, viaProxy) {
+		let target = pageURL;
+		doi = this._getDOI({ DOI: doi });
+		if (doi) {
+			let landingURL = await this._getLandingURL(doi);
+			target = this._getScienceDirectURL(landingURL) || landingURL;
+		}
+		else if (!viaProxy) {
+			// Without a DOI we only know the page the user is already on
+			return null;
+		}
+		if (!/^https?:/.test(target || '')) return null;
+		if (!viaProxy) return target;
+		return this._toProxy(target) || null;
+	};
+
+	/**
+	 * Read the article's DOI from a tab: the citation tags publishers and PubMed provide,
+	 * then the first doi.org link on the page
+	 *
+	 * @return {Promise<String|null>}
+	 */
+	this.getDOIFromTab = async function (tab) {
+		if (typeof browser == 'undefined' || !browser.scripting) return null;
+		try {
+			let results = await browser.scripting.executeScript({
+				target: { tabId: tab.id },
+				func: function () {
+					for (let name of ['citation_doi', 'dc.identifier', 'DC.Identifier', 'prism.doi']) {
+						let meta = document.querySelector(`meta[name="${name}" i]`);
+						let content = meta && meta.getAttribute('content');
+						if (content && /10\.\d{4,9}\//.test(content)) return content;
+					}
+					let link = document.querySelector('a[href*="doi.org/10."]');
+					return link ? link.href : null;
+				},
+			});
+			let found = results && results[0] && results[0].result;
+			return found ? this._getDOI({ DOI: String(found).replace(/^doi:\s*/i, '') }) : null;
+		}
+		catch (e) {
+			Zotero.debug(`ProxyPDF: Could not read a DOI from the tab: ${e}`);
+			return null;
+		}
+	};
+
+	/**
+	 * Open the publisher's page for the article shown in a tab, in a new tab beside it
+	 *
+	 * @return {Promise<String|null>} The address opened, or null
+	 */
+	this.openPublisherPage = async function (tab, viaProxy) {
+		let doi = await this.getDOIFromTab(tab);
+		let url = await this.getPublisherURL(doi, tab.url, viaProxy);
+		if (!url) {
+			Zotero.debug("ProxyPDF: No publisher page to open for this tab");
+			return null;
+		}
+		await browser.tabs.create({ url, index: tab.index + 1, openerTabId: tab.id });
+		return url;
+	};
+
+	/**
 	 * @return {String|null} The ScienceDirect page for an Elsevier forwarding address
 	 *     (https://linkinghub.elsevier.com/retrieve/pii/S0022347611013321), or null
 	 */

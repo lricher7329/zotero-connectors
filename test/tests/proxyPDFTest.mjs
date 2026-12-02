@@ -460,6 +460,45 @@ describe('ProxyPDF', function () {
 			]);
 		});
 
+		it("gives the publisher's page for a DOI, with and without the proxy", async function () {
+			let urls = await background(async function (loginURL) {
+				let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
+					if (name == 'proxyPDF.loginURL') return loginURL;
+					return prefStub.wrappedMethod.apply(this, arguments);
+				});
+				let landingStub = sinon.stub(Zotero.ProxyPDF, '_getLandingURL').callsFake(async (doi) => {
+					return doi.startsWith('10.1016/')
+						? 'https://linkinghub.elsevier.com/retrieve/pii/S0022347611013321'
+						: 'https://journal.example.org/a';
+				});
+				try {
+					let p = Zotero.ProxyPDF;
+					return [
+						await p.getPublisherURL('10.1000/a', 'https://pubmed.example/1', true),
+						await p.getPublisherURL('10.1000/a', 'https://pubmed.example/1', false),
+						// Elsevier goes to ScienceDirect rather than the forwarding address
+						await p.getPublisherURL('10.1016/j.jpeds.2011.12.047', 'https://pubmed.example/1', true),
+						// No DOI: the page itself through the proxy, or nowhere
+						await p.getPublisherURL(null, 'https://journal.example.org/b', true),
+						await p.getPublisherURL(null, 'https://journal.example.org/b', false),
+						await p.getPublisherURL(null, 'chrome://extensions', true),
+					];
+				}
+				finally {
+					prefStub.restore();
+					landingStub.restore();
+				}
+			}, LOGIN_URL);
+			assert.deepEqual(urls, [
+				LOGIN_URL + 'https://journal.example.org/a',
+				'https://journal.example.org/a',
+				LOGIN_URL + 'https://www.sciencedirect.com/science/article/pii/S0022347611013321',
+				LOGIN_URL + 'https://journal.example.org/b',
+				null,
+				null,
+			]);
+		});
+
 		it('encodes the address for a qurl= login URL', async function () {
 			let qurl = 'https://login.proxy.example.edu/login?qurl=';
 			let { result, requested } = await resolveWith({
