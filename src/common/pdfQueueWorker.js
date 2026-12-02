@@ -40,8 +40,6 @@ Zotero.PDFQueueWorker = new function () {
 	// After an expired sign-in or repeated refusals, don't try again for this long
 	const LOGIN_PAUSE = 30 * 60e3;
 	const BLOCKED_PAUSE = 12 * 3600e3;
-	// Plugin endpoints missing (plugin not installed or disabled)
-	const NO_PLUGIN_PAUSE = 60 * 60e3;
 	const MAX_CONSECUTIVE_BLOCKS = 3;
 	
 	this._running = false;
@@ -100,8 +98,9 @@ Zotero.PDFQueueWorker = new function () {
 			entry = response && response.entry;
 		}
 		catch (e) {
+			// Plugin not installed or disabled. Asking again next minute costs one local
+			// request, and the queue starts working as soon as the plugin is there.
 			if (e.status == 404) {
-				this._pause(NO_PLUGIN_PAUSE);
 				return 'queue not available in Zotero';
 			}
 			throw e;

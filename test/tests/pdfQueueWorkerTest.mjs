@@ -145,10 +145,10 @@ describe('PDFQueueWorker', function () {
 		assert.lengthOf(calls, 0);
 	});
 	
-	it('backs off for an hour when Zotero has no queue (plugin not installed)', async function () {
+	it('keeps checking, without pausing, when Zotero has no queue (plugin not installed)', async function () {
 		let { outcomes, written } = await run({ nextStatus: 404 });
 		assert.deepEqual(outcomes, ['queue not available in Zotero']);
-		assert.isAbove(written['proxyPDF.queue.pausedUntil'], Date.now() + 50 * 60e3);
+		assert.deepEqual(written, {});
 	});
 	
 	it('leaves the limits untouched when the queue is empty', async function () {
