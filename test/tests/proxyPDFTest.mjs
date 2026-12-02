@@ -35,6 +35,8 @@ async function resolveWith({ item, prefs = {}, responses = {}, tabPage = null })
 		let tabsOpened = [];
 		let tabStub = sinon.stub(Zotero.ProxyPDF, '_readLandingPageInTab').callsFake(async (url) => {
 			tabsOpened.push(url);
+			// Either one page for any URL, or a map of pages by URL
+			if (tabPage && tabPage.byURL) return tabPage.byURL[url] || null;
 			return tabPage;
 		});
 		let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
@@ -336,6 +338,37 @@ describe('ProxyPDF', function () {
 			assert.equal(notified, 0);
 		});
 
+		it("fetches directly when the proxy doesn't cover the site", async function () {
+			let { result, notified } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { responseURL: 'https://login.proxy.example.edu/login?url=x', html: '' },
+					[landing]: { responseURL: landing, html: '<meta name="citation_pdf_url" content="/open.pdf">' },
+				},
+				tabPage: { byURL: { [proxiedLanding]: { pdfURL: null, notCovered: true, why: 'x' } } },
+			});
+			assert.deepEqual(result, { url: new URL('/open.pdf', landing).href, referrer: landing });
+			assert.equal(notified, 0);
+		});
+
+		it("gives the proxy's reason when the site isn't covered and has no open PDF", async function () {
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { responseURL: 'https://login.proxy.example.edu/login?url=x', html: '' },
+					[landing]: { status: 403, responseURL: landing, html: '' },
+				},
+				tabPage: { byURL: {
+					[proxiedLanding]: { pdfURL: null, notCovered: true, why: 'Site not available through the library proxy' },
+				} },
+			});
+			assert.deepEqual(result, { reason: 'Site not available through the library proxy' });
+		});
+
 		it('uses the background tab when the direct request fails outright', async function () {
 			let { result } = await resolveWith({
 				item,
@@ -409,7 +442,7 @@ describe('ProxyPDF', function () {
 					sinon.stub(browser.scripting, 'executeScript').callsFake(async () => {
 						let s = state();
 						poll++;
-						return [{ result: { pdfURL: s.pdfURL || null, pageURL: s.url } }];
+						return [{ result: { pdfURL: s.pdfURL || null, pageURL: s.url, hasPassword: !!s.hasPassword } }];
 					}),
 				];
 				try {
@@ -451,10 +484,26 @@ describe('ProxyPDF', function () {
 
 		it('reports the proxy login page, and closes the tab', async function () {
 			let { result, removed } = await readWith([
-				{ status: 'complete', url: 'https://login.proxy.example.edu/login?qurl=x' },
+				{ status: 'complete', url: 'https://login.proxy.example.edu/login?qurl=x', hasPassword: true },
 			]);
 			assert.deepEqual(result, { needsLogin: true });
 			assert.deepEqual(removed, [99]);
+		});
+
+		it('reports a sign-in form on a single sign-on host', async function () {
+			let { result } = await readWith([
+				{ status: 'complete', url: 'https://sso.example.edu/idp/login', hasPassword: true },
+			]);
+			assert.deepEqual(result, { needsLogin: true });
+		});
+
+		it("reports the proxy's own page without a sign-in form as a site it doesn't cover", async function () {
+			let { result } = await readWith([
+				{ status: 'complete', url: 'https://login.login.proxy.example.edu/login?url=x' },
+			]);
+			assert.deepEqual(result, {
+				pdfURL: null, notCovered: true, why: 'Site not available through the library proxy',
+			});
 		});
 	});
 

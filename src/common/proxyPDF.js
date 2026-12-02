@@ -91,58 +91,31 @@ Zotero.ProxyPDF = new function () {
 				return null;
 			}
 
-			// First a plain request, which is quick and opens nothing
-			Zotero.debug(`ProxyPDF: Loading ${proxiedLandingURL}`);
-			let pdfURL = null;
-			let pageURL = '';
-			let directOutcome;
-			let why = "No PDF link found on the publisher's page";
-			try {
-				let xhr = await Zotero.HTTP.request("GET", proxiedLandingURL, {
-					responseType: "text",
-					timeout: REQUEST_TIMEOUT,
-					successCodes: false,
-				});
-				pageURL = xhr.responseURL || '';
-				directOutcome = `HTTP ${xhr.status}`;
-				if (this._isLoginPage(pageURL)) {
-					directOutcome = 'proxy login page';
-				}
-				else if (xhr.status >= 200 && xhr.status < 400) {
-					pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
-				}
+			let found = await this._findPDFURL(proxiedLandingURL);
+			if (found.needsLogin) {
+				Zotero.debug("ProxyPDF: Proxy session has expired");
+				if (onNeedsLogin) onNeedsLogin();
+				return { needsLogin: true, reason: REASON_LOGIN };
 			}
-			catch (e) {
-				directOutcome = String(e);
+			if (found.pdfURL) {
+				let proxiedPDFURL = this._toProxy(found.pdfURL);
+				if (!proxiedPDFURL) return null;
+				Zotero.debug(`ProxyPDF: Found ${proxiedPDFURL}`);
+				return { url: proxiedPDFURL, referrer: found.pageURL };
 			}
-			if (!pdfURL) {
-				// A scripted request often doesn't get the real page: publishers answer it with a
-				// bot check (HTTP 403), and it may not carry the proxy session. A page load in a
-				// background tab is what the user's browser would do, so it has the final say.
-				Zotero.debug(`ProxyPDF: No citation_pdf_url from a direct request (${directOutcome}); trying a background tab`);
-				let page = await this._readLandingPageInTab(proxiedLandingURL);
-				if (page && page.needsLogin) {
-					Zotero.debug("ProxyPDF: Proxy session has expired");
-					if (onNeedsLogin) onNeedsLogin();
-					return { needsLogin: true, reason: REASON_LOGIN };
-				}
-				if (page && page.why) why = page.why;
-				if (page && page.pdfURL) {
-					pageURL = page.pageURL;
-					try {
-						pdfURL = new URL(page.pdfURL, pageURL).href;
-					}
-					catch (e) {}
+			if (found.notCovered && proxiedLandingURL != landingURL) {
+				// The proxy answered with a page of its own rather than the publisher's, which
+				// is what it does for a site the library hasn't set it up for. Open-access
+				// journals are often such sites, and their PDFs need no proxy.
+				Zotero.debug(`ProxyPDF: Proxy doesn't cover ${landingURL}; trying it directly`);
+				let open = await this._findPDFURL(landingURL);
+				if (open.pdfURL) {
+					Zotero.debug(`ProxyPDF: Found ${open.pdfURL} without the proxy`);
+					return { url: open.pdfURL, referrer: open.pageURL };
 				}
 			}
-			if (!pdfURL || !/^https?:/.test(pdfURL)) {
-				Zotero.debug(`ProxyPDF: No citation_pdf_url on ${pageURL}`);
-				return { reason: why };
-			}
-			let proxiedPDFURL = this._toProxy(pdfURL);
-			if (!proxiedPDFURL) return null;
-			Zotero.debug(`ProxyPDF: Found ${proxiedPDFURL}`);
-			return { url: proxiedPDFURL, referrer: pageURL };
+			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${found.why}`);
+			return { reason: found.why };
 		}
 		catch (e) {
 			// Never let a failure here break the save -- the caller falls back to other resolvers
@@ -166,19 +139,18 @@ Zotero.ProxyPDF = new function () {
 		try {
 			let deadline = Date.now() + this._tabTimeout;
 			let loadedAt = null;
-			let last = { status: '', url: '', title: '', scriptError: '' };
+			let last = { status: '', url: '', title: '', scriptError: '', hasPassword: false };
 			while (Date.now() < deadline) {
 				await new Promise(resolve => setTimeout(resolve, this._tabPollInterval));
 				let current = await browser.tabs.get(tab.id);
 				last.status = current.status;
 				last.url = current.url || last.url;
 				let loaded = current.status == 'complete';
-				if (loaded && this._isLoginPage(current.url)) return { needsLogin: true };
 
 				// The tag is in the page's head, so it can be read while the rest of the page
 				// (ads, trackers) is still loading -- in a background tab that can take minutes
 				let page = null;
-				if (/^https?:/.test(current.url || '') && !this._isLoginPage(current.url)) {
+				if (/^https?:/.test(current.url || '')) {
 					try {
 						let results = await browser.scripting.executeScript({
 							target: { tabId: tab.id },
@@ -188,12 +160,14 @@ Zotero.ProxyPDF = new function () {
 									pdfURL: meta ? meta.getAttribute('content') : null,
 									pageURL: location.href,
 									title: document.title,
+									hasPassword: !!document.querySelector('input[type="password"]'),
 								};
 							},
 						});
 						page = results && results[0] && results[0].result;
 						if (page) {
 							last.title = page.title || '';
+							last.hasPassword = !!page.hasPassword;
 							last.scriptError = '';
 						}
 					}
@@ -202,7 +176,9 @@ Zotero.ProxyPDF = new function () {
 						last.scriptError = e.message || String(e);
 					}
 				}
-				if (page && page.pdfURL) return { pdfURL: page.pdfURL, pageURL: page.pageURL };
+				if (page && page.pdfURL && !this._isLoginPage(current.url)) {
+					return { pdfURL: page.pdfURL, pageURL: page.pageURL };
+				}
 
 				if (!loaded) {
 					loadedAt = null;
@@ -212,6 +188,13 @@ Zotero.ProxyPDF = new function () {
 				if (Date.now() - loadedAt > this._tabSettleTime) break;
 			}
 			Zotero.debug(`ProxyPDF: Background tab found no citation_pdf_url: ${JSON.stringify(last)}`);
+			// A sign-in form, on the proxy or on the single sign-on it hands over to
+			if (last.hasPassword) return { needsLogin: true };
+			if (last.status == 'complete' && this._isLoginPage(last.url)) {
+				// The proxy's own page without a sign-in form: it has a session but won't
+				// serve this site
+				return { pdfURL: null, notCovered: true, why: "Site not available through the library proxy" };
+			}
 			return { pdfURL: null, why: this._describeTabFailure(last) };
 		}
 		finally {
@@ -220,6 +203,54 @@ Zotero.ProxyPDF = new function () {
 			}
 			catch (e) {}
 		}
+	};
+
+	/**
+	 * Find the PDF link on a landing page: first with a plain request, then in a background tab
+	 *
+	 * @return {Promise<Object>} { pdfURL, pageURL }, { needsLogin: true }, or
+	 *     { why, [notCovered] } when no link was found
+	 */
+	this._findPDFURL = async function (url) {
+		// First a plain request, which is quick and opens nothing
+		Zotero.debug(`ProxyPDF: Loading ${url}`);
+		let directOutcome;
+		try {
+			let xhr = await Zotero.HTTP.request("GET", url, {
+				responseType: "text",
+				timeout: REQUEST_TIMEOUT,
+				successCodes: false,
+			});
+			let pageURL = xhr.responseURL || '';
+			directOutcome = `HTTP ${xhr.status}`;
+			if (this._isLoginPage(pageURL)) {
+				directOutcome = 'proxy page';
+			}
+			else if (xhr.status >= 200 && xhr.status < 400) {
+				let pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
+				if (pdfURL) return { pdfURL, pageURL };
+			}
+		}
+		catch (e) {
+			directOutcome = String(e);
+		}
+		// A scripted request often doesn't get the real page: publishers answer it with a
+		// bot check (HTTP 403), and it may not carry the proxy session. A page load in a
+		// background tab is what the user's browser would do, so it has the final say.
+		Zotero.debug(`ProxyPDF: No citation_pdf_url from a direct request (${directOutcome}); trying a background tab`);
+		let page = await this._readLandingPageInTab(url);
+		if (page && page.needsLogin) return { needsLogin: true };
+		if (page && page.pdfURL) {
+			try {
+				let pdfURL = new URL(page.pdfURL, page.pageURL).href;
+				if (/^https?:/.test(pdfURL)) return { pdfURL, pageURL: page.pageURL };
+			}
+			catch (e) {}
+		}
+		return {
+			why: (page && page.why) || "No PDF link found on the publisher's page",
+			notCovered: !!(page && page.notCovered),
+		};
 	};
 
 	/**
@@ -330,11 +361,22 @@ Zotero.ProxyPDF = new function () {
 	};
 
 	/**
-	 * The proxy sends the browser back to its own login host when there's no session
+	 * True for the proxy's own pages (sign-in, menu, errors), as opposed to a publisher's page
+	 * served through it
 	 */
 	this._isLoginPage = function (url) {
 		let loginURL = this._getLoginURL();
-		return !!loginURL && this._sameHost(url, loginURL);
+		if (!loginURL) return false;
+		try {
+			let host = new URL(url).host;
+			let loginHost = new URL(loginURL).host;
+			// Some proxies serve their own pages from login.<proxy name>, even when the proxy
+			// name itself starts with "login."
+			return host == loginHost || host == 'login.' + loginHost;
+		}
+		catch (e) {
+			return false;
+		}
 	};
 
 	/**
