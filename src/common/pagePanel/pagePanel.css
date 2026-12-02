@@ -1,0 +1,143 @@
+html, body {
+	margin: 0;
+	padding: 0;
+	background: transparent;
+	font: 13px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	color: #222;
+}
+
+#card {
+	box-sizing: border-box;
+	margin: 4px;
+	border: 1px solid #c8c8c8;
+	border-radius: 6px;
+	background: #fff;
+	box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+	overflow: hidden;
+}
+
+#header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 6px 6px 10px;
+	background: #f6f6f6;
+}
+
+#status {
+	flex: 1;
+	font-weight: 600;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#status.held {
+	color: #2e7d32;
+}
+
+#status.partial {
+	color: #b26a00;
+}
+
+#header button {
+	border: none;
+	background: none;
+	padding: 0 5px;
+	font-size: 15px;
+	line-height: 1;
+	color: #666;
+	cursor: pointer;
+}
+
+#header button:hover {
+	color: #000;
+}
+
+#body {
+	padding: 8px 10px 10px;
+	border-top: 1px solid #e2e2e2;
+}
+
+.collapsed #body {
+	display: none;
+}
+
+#title {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	margin-bottom: 6px;
+	color: #444;
+}
+
+#title:empty, #detail:empty {
+	display: none;
+}
+
+#detail {
+	margin-bottom: 6px;
+	font-size: 12px;
+	color: #8a4b00;
+	overflow-wrap: anywhere;
+}
+
+#primary {
+	display: block;
+	width: 100%;
+	margin-bottom: 6px;
+	padding: 5px 8px;
+	border: 1px solid #2a5db0;
+	border-radius: 4px;
+	background: #2f6fd0;
+	color: #fff;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+#primary:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+#primary[hidden] {
+	display: none;
+}
+
+.link, #open {
+	display: block;
+	border: none;
+	background: none;
+	padding: 2px 0;
+	font: inherit;
+	color: #2a5db0;
+	text-align: left;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.link:hover, #open:hover {
+	text-decoration: underline;
+}
+
+.link[hidden], #open[hidden] {
+	display: none;
+}
+
+/* "Open in Zotero" as the main action when the PDF is already there */
+#open.primary {
+	margin-bottom: 6px;
+	padding: 5px 8px;
+	border: 1px solid #2a5db0;
+	border-radius: 4px;
+	background: #2f6fd0;
+	color: #fff;
+	font-weight: 600;
+	text-align: center;
+}
+
+#open.primary:hover {
+	text-decoration: none;
+}

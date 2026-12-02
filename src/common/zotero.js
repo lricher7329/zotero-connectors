@@ -364,6 +364,8 @@ Zotero.Prefs = new function() {
 		// loginURL is the proxy's login prefix, e.g. https://login.proxy.example.edu/login?url=
 		"panel.enabled": true,
 		"panel.steadyIcon": true,
+		"panel.collapsed": false,
+		"panel.hiddenSites": [],
 		"proxyPDF.enabled": true,
 		"proxyPDF.loginURL": "",
 		// Fetch PDFs for items queued in Zotero (needs the Zotero MCP plugin). Kept slow on

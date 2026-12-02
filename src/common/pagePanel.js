@@ -63,7 +63,10 @@ Zotero.PagePanel = new function () {
 		if (status.doi || status.pmid) {
 			Object.assign(status, await this._askZotero(status));
 		}
-		this._cache.set(tab.id, { url, time: Date.now(), status });
+		// A page read while it was still loading may not have had its citation tags yet
+		if (status.doi || status.pmid || tab.status == 'complete') {
+			this._cache.set(tab.id, { url, time: Date.now(), status });
+		}
 		return status;
 	};
 
@@ -104,13 +107,18 @@ Zotero.PagePanel = new function () {
 				},
 			});
 		}
-		let badge = null;
+		let status = null;
 		try {
-			badge = this._getBadge(await this.getStatus(tab));
+			status = await this.getStatus(tab);
 		}
 		catch (e) {
 			Zotero.debug(`PagePanel: Could not get the page's library status: ${e}`);
 		}
+		await this._setBadge(tab, status);
+	};
+
+	this._setBadge = async function (tab, status) {
+		let badge = this._getBadge(status);
 		try {
 			await browser.action.setBadgeText({ tabId: tab.id, text: badge ? badge.text : '' });
 			if (badge) {
@@ -125,6 +133,94 @@ Zotero.PagePanel = new function () {
 		catch (e) {
 			// The tab closed while Zotero was answering
 		}
+	};
+
+	/**
+	 * What the card on the page needs to draw itself
+	 *
+	 * @return {Promise<Object>} { show, status, hasProxy, collapsed }
+	 */
+	this.getPanel = async function (options, tab) {
+		if (!Zotero.Prefs.get('panel.enabled') || this._isHiddenSite(tab.url)) return { show: false };
+		let status = await this.getStatus(options, tab);
+		this._setBadge(tab, status);
+		return {
+			show: !!(status.doi || status.pmid),
+			status,
+			hasProxy: !!(Zotero.Prefs.get('proxyPDF.enabled') && Zotero.ProxyPDF._getLoginURL()),
+			collapsed: !!Zotero.Prefs.get('panel.collapsed'),
+		};
+	};
+
+	/**
+	 * A click on the toolbar button for an article that is already in the library opens the card,
+	 * which says so and offers the choices, instead of saving a second copy straight away.
+	 *
+	 * @return {Promise<Boolean>} True if the card took the click
+	 */
+	this.acknowledge = async function (tab) {
+		try {
+			if (!Zotero.Prefs.get('panel.enabled') || this._isHiddenSite(tab.url)) return false;
+			let status = await this.getStatus(tab);
+			if (!status.inLibrary) return false;
+			// The page says whether it has a card to open
+			if (!(await Zotero.Messaging.sendMessage('pagePanel.show', null, tab, 0))) return false;
+			await Zotero.Messaging.sendToZoteroFrames('pagePanelFrame.show', [], tab);
+			return true;
+		}
+		catch (e) {
+			Zotero.debug(`PagePanel: Could not open the card: ${e}`);
+			return false;
+		}
+	};
+
+	/**
+	 * Save the page as a click on the toolbar button would, even if it is already in the library
+	 */
+	this.save = async function (tab) {
+		this._cache.delete(tab.id);
+		return Zotero.Connector_Browser.saveFromPanel(tab);
+	};
+
+	this.openPublisher = async function (viaProxy, tab) {
+		return Zotero.ProxyPDF.openPublisherPage(tab, !!viaProxy);
+	};
+
+	this.setCollapsed = async function (collapsed) {
+		Zotero.Prefs.set('panel.collapsed', !!collapsed);
+	};
+
+	/**
+	 * Stop showing the card on this page's site
+	 */
+	this.hideSite = async function (tab) {
+		let host = this._getHost(tab.url);
+		let hidden = Zotero.Prefs.get('panel.hiddenSites') || [];
+		if (host && !hidden.includes(host)) {
+			Zotero.Prefs.set('panel.hiddenSites', hidden.concat(host));
+		}
+		return Zotero.Messaging.sendMessage('pagePanel.remove', null, tab, 0);
+	};
+
+	/**
+	 * The card's page asks the page it sits in to give its frame this height
+	 */
+	this.resize = async function (height, tab) {
+		return Zotero.Messaging.sendMessage('pagePanel.resize', [height], tab, 0);
+	};
+
+	this._getHost = function (url) {
+		try {
+			return new URL(url).hostname;
+		}
+		catch (e) {
+			return null;
+		}
+	};
+
+	this._isHiddenSite = function (url) {
+		let host = this._getHost(url);
+		return !host || (Zotero.Prefs.get('panel.hiddenSites') || []).includes(host);
 	};
 
 	this.onTabRemoved = function (tabID) {

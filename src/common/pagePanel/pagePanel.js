@@ -1,0 +1,231 @@
+/*
+	***** BEGIN LICENSE BLOCK *****
+
+	Copyright © 2026 Lawrence Richer
+
+	This file is part of a modified version of Zotero Connector. It was added
+	on 2026-12-02 and is not part of Zotero.
+
+	This program is free software: you can redistribute it and/or modify
+	it under the terms of the GNU Affero General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU Affero General Public License for more details.
+
+	You should have received a copy of the GNU Affero General Public License
+	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+	***** END LICENSE BLOCK *****
+
+/**
+ * The card shown on article pages: whether the article is in the library, whether it has its
+ * PDF, and what can be done about it. All it knows comes from Zotero.PagePanel in the
+ * background.
+ */
+(function () {
+	const POLL_INTERVAL = 4000;
+	// After Save or Get PDF, keep asking Zotero for this long
+	const POLL_TIME = 3 * 60 * 1000;
+
+	let el = {};
+	let panel = null;
+	// 'save' or 'pdf' while waiting for Zotero to catch up with a click
+	let waitingFor = null;
+	let pollUntil = 0;
+	let pollTimer = null;
+	let message = '';
+
+	let getString = (name, sub) => Zotero.getString('pagePanel_' + name, sub);
+
+	/**
+	 * What to draw for a status. Pure, so it can be tested without a page.
+	 *
+	 * @return {Object} { label, tone, primary, canOpen, canSaveAgain, detail }
+	 *     primary is one of 'save', 'open', 'getPDF', 'retryPDF' or null
+	 */
+	function describe(status, waiting) {
+		if (status.online === false) {
+			return { label: getString('zoteroOffline'), tone: '', primary: null };
+		}
+		// Zotero is running without the plugin: saving still works, the library state is unknown
+		if (status.plugin === false) {
+			return { label: '', tone: '', primary: 'save' };
+		}
+		if (!status.inLibrary) {
+			return {
+				label: getString(waiting == 'save' ? 'saving' : 'notInLibrary'),
+				tone: '',
+				primary: 'save',
+				busy: waiting == 'save',
+			};
+		}
+		let held = getString('inLibrary');
+		if (status.hasPDF) {
+			return {
+				label: `${held} · ${getString('pdf')} ✓`,
+				tone: 'held', primary: 'open', canOpen: true, canSaveAgain: true,
+			};
+		}
+		let common = { tone: 'partial', canOpen: true, canSaveAgain: true };
+		if (status.queueStatus == 'queued' || status.queueStatus == 'fetching' || waiting == 'pdf') {
+			let state = status.queueStatus == 'fetching' ? 'pdfFetching' : 'pdfQueued';
+			return Object.assign(common, {
+				label: `${held} · ${getString(state)}`, primary: 'getPDF', busy: true,
+			});
+		}
+		if (status.queueStatus == 'failed') {
+			return Object.assign(common, {
+				label: `${held} · ${getString('pdfFailed')}`,
+				primary: 'retryPDF',
+				detail: status.lastError || '',
+			});
+		}
+		return Object.assign(common, {
+			label: `${held} · ${getString('noPDF')}`, primary: 'getPDF',
+		});
+	}
+
+	function render() {
+		let status = panel.status;
+		let view = describe(status, waitingFor);
+		el.card.hidden = false;
+		el.card.classList.toggle('collapsed', !!panel.collapsed);
+		el.status.textContent = view.label;
+		el.status.className = view.tone || '';
+		el.collapse.textContent = panel.collapsed ? '▴' : '▾';
+		el.collapse.title = getString(panel.collapsed ? 'expand' : 'collapse');
+		el.title.textContent = status.inLibrary ? (status.title || '') : '';
+		el.detail.textContent = message || view.detail || '';
+
+		let openIsPrimary = view.primary == 'open';
+		el.primary.hidden = !view.primary || openIsPrimary;
+		el.primary.disabled = !!view.busy;
+		el.primary.dataset.action = view.primary || '';
+		el.primary.textContent = {
+			save: getString(view.busy ? 'saving' : 'save'),
+			getPDF: getString(view.busy ? 'pdfFetching' : 'getPDF'),
+			retryPDF: getString('tryAgain'),
+		}[view.primary] || '';
+
+		el.open.hidden = !view.canOpen;
+		el.open.classList.toggle('primary', openIsPrimary);
+		if (view.canOpen) el.open.href = 'zotero://select/library/items/' + status.itemKey;
+		el.saveAgain.hidden = !view.canSaveAgain;
+		el.publisherProxy.hidden = !(status.doi && panel.hasProxy);
+		el.publisher.hidden = !status.doi;
+		reportHeight();
+	}
+
+	function reportHeight() {
+		// The frame has to fit the card and its shadow
+		Zotero.PagePanel.resize(Math.ceil(el.card.getBoundingClientRect().height) + 10);
+	}
+
+	async function refresh(fresh) {
+		let next = await Zotero.PagePanel.getPanel({ fresh: !!fresh });
+		if (!next || !next.show) return;
+		// The collapsed state on screen wins over the saved one once the card is up
+		if (panel) next.collapsed = panel.collapsed;
+		panel = next;
+		let status = panel.status;
+		if (waitingFor == 'save' && status.inLibrary) waitingFor = null;
+		if (waitingFor == 'pdf' && (status.hasPDF || status.queueStatus == 'failed')) waitingFor = null;
+		render();
+	}
+
+	function poll(what) {
+		waitingFor = what;
+		pollUntil = Date.now() + POLL_TIME;
+		clearTimeout(pollTimer);
+		let tick = async () => {
+			await refresh(true).catch(() => {});
+			let queued = panel.status.queueStatus == 'queued' || panel.status.queueStatus == 'fetching';
+			if ((waitingFor || queued) && Date.now() < pollUntil) {
+				pollTimer = setTimeout(tick, POLL_INTERVAL);
+			}
+			else {
+				waitingFor = null;
+				render();
+			}
+		};
+		pollTimer = setTimeout(tick, POLL_INTERVAL);
+		render();
+	}
+
+	async function save() {
+		message = '';
+		poll('save');
+		await Zotero.PagePanel.save();
+	}
+
+	async function getPDF() {
+		message = '';
+		let result = await Zotero.PagePanel.requestPDF(panel.status.itemKey);
+		if (['queued', 'requeued', 'already_queued'].includes(result && result.outcome)) {
+			poll('pdf');
+			return;
+		}
+		let reason = (result && result.reason) || 'unknown';
+		message = ['no_doi', 'import_scope_disabled'].includes(reason)
+			? getString('reason_' + reason)
+			: getString('reason_other', reason);
+		await refresh(true);
+	}
+
+	function setCollapsed(collapsed) {
+		panel.collapsed = collapsed;
+		Zotero.PagePanel.setCollapsed(collapsed);
+		render();
+	}
+
+	window.onload = async function () {
+		Zotero.Messaging.init();
+		await Zotero.i18n.init();
+		for (let [name, id] of [
+			['card', 'card'], ['status', 'status'], ['collapse', 'collapse'], ['close', 'close'],
+			['title', 'title'], ['detail', 'detail'], ['primary', 'primary'], ['open', 'open'],
+			['saveAgain', 'save-again'], ['publisherProxy', 'publisher-proxy'], ['publisher', 'publisher'],
+		]) {
+			el[name] = document.getElementById(id);
+		}
+		el.close.title = getString('hideOnSite');
+		el.open.textContent = getString('openInZotero');
+		el.saveAgain.textContent = getString('saveAgain');
+		el.publisherProxy.textContent = Zotero.getString('goToPublisherWithProxy');
+		el.publisher.textContent = Zotero.getString('goToPublisher');
+
+		el.collapse.addEventListener('click', () => setCollapsed(!panel.collapsed));
+		el.status.addEventListener('click', () => panel.collapsed && setCollapsed(false));
+		el.close.addEventListener('click', () => Zotero.PagePanel.hideSite());
+		el.primary.addEventListener('click', () => {
+			let action = el.primary.dataset.action;
+			if (action == 'save') save();
+			else if (action == 'getPDF' || action == 'retryPDF') getPDF();
+		});
+		el.saveAgain.addEventListener('click', save);
+		el.publisherProxy.addEventListener('click', () => Zotero.PagePanel.openPublisher(true));
+		el.publisher.addEventListener('click', () => Zotero.PagePanel.openPublisher(false));
+
+		// A click on the toolbar button for an article already in the library
+		Zotero.Messaging.addMessageListener('pagePanelFrame.show', async function () {
+			if (!panel) return;
+			panel.collapsed = false;
+			await refresh(true).catch(() => render());
+		});
+
+		await refresh(false);
+		// Pick up a fetch that was already under way
+		if (panel && (panel.status.queueStatus == 'queued' || panel.status.queueStatus == 'fetching')) {
+			poll('pdf');
+		}
+
+		// To enable testing with mocha
+		Zotero.PagePanelFrame = { describe };
+		Zotero.isInject = true;
+		Zotero.initDeferred.resolve();
+	};
+})();

@@ -307,6 +307,20 @@ var MESSAGES = {
 		requestPDF: {
 			background: {minArgs: 1}
 		},
+		getPanel: {
+			background: {minArgs: 1}
+		},
+		save: true,
+		openPublisher: {
+			background: {minArgs: 1}
+		},
+		setCollapsed: {
+			background: {minArgs: 1}
+		},
+		hideSite: true,
+		resize: {
+			background: {minArgs: 1}
+		},
 	},
 	Proxies: {
 		loadPrefs: false,

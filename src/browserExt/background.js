@@ -1224,7 +1224,15 @@ Zotero.Connector_Browser = new function() {
 	};
 	this.PING_TIMEOUT = 1000;
 
-	async function _browserAction(tab) {
+	this.saveFromPanel = function (tab) {
+		return _browserAction(tab, true);
+	};
+
+	/**
+	 * @param {Object} tab
+	 * @param {Boolean} [saveAnyway] - Save even if the article is already in the library
+	 */
+	async function _browserAction(tab, saveAnyway) {
 		const shouldContinue = await Zotero.HostPermissions.checkChromiumActionPermissions(tab);
 		if (!shouldContinue) {
 			return;
@@ -1233,6 +1241,10 @@ Zotero.Connector_Browser = new function() {
 			return;
 		}
 		if (!await Zotero.Connector_Browser._ensurePageResponds(tab)) {
+			return;
+		}
+		// Already in the library: the card on the page says so and offers the choices
+		if (!saveAnyway && Zotero.PagePanel && await Zotero.PagePanel.acknowledge(tab)) {
 			return;
 		}
 
