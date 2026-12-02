@@ -37,7 +37,7 @@ Zotero.PagePanel = new function () {
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-02 card-7';
+	const BUILD = '2026-12-02 card-8';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -286,9 +286,9 @@ Zotero.PagePanel = new function () {
 	this.setSiteHidden = async function (hide, tab) {
 		let host = this._getHost(tab.url);
 		if (!host) return;
-		let hidden = (Zotero.Prefs.get('panel.hiddenSites') || []).filter(h => h != host);
+		let hidden = (Zotero.Prefs.get('panel.hiddenHosts') || []).filter(h => h != host);
 		if (hide) hidden.push(host);
-		Zotero.Prefs.set('panel.hiddenSites', hidden);
+		Zotero.Prefs.set('panel.hiddenHosts', hidden);
 		if (hide) return this.close(tab);
 	};
 
@@ -310,7 +310,7 @@ Zotero.PagePanel = new function () {
 
 	this._isHiddenSite = function (url) {
 		let host = this._getHost(url);
-		return !host || (Zotero.Prefs.get('panel.hiddenSites') || []).includes(host);
+		return !host || (Zotero.Prefs.get('panel.hiddenHosts') || []).includes(host);
 	};
 
 	/**
@@ -322,7 +322,7 @@ Zotero.PagePanel = new function () {
 		let report = {
 			build: BUILD,
 			enabled: Zotero.Prefs.get('panel.enabled'),
-			hiddenSites: Zotero.Prefs.get('panel.hiddenSites'),
+			hiddenSites: Zotero.Prefs.get('panel.hiddenHosts'),
 			collapsed: Zotero.Prefs.get('panel.collapsed'),
 			tabs: [],
 		};

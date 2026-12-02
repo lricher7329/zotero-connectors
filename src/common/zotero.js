@@ -365,7 +365,9 @@ Zotero.Prefs = new function() {
 		"panel.enabled": true,
 		"panel.steadyIcon": true,
 		"panel.collapsed": false,
-		"panel.hiddenSites": [],
+		// Named hiddenSites until the card's x stopped hiding a whole site; the new name
+		// leaves behind the sites hidden by that x
+		"panel.hiddenHosts": [],
 		"proxyPDF.enabled": true,
 		"proxyPDF.loginURL": "",
 		// Fetch PDFs for items queued in Zotero (needs the Zotero MCP plugin). Kept slow on

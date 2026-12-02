@@ -46,7 +46,7 @@ async function run(s) {
 		panel._cache.clear();
 		let prefs = Object.assign({
 			'panel.enabled': true, 'panel.steadyIcon': true, 'panel.collapsed': false,
-			'panel.hiddenSites': [], 'proxyPDF.enabled': true,
+			'panel.hiddenHosts': [], 'proxyPDF.enabled': true,
 		}, s.prefs || {});
 		let calls = [];
 		let button = {};
@@ -242,7 +242,7 @@ describe('PagePanel', function () {
 		it('is not offered without an identifier, on a hidden site, or when turned off', async function () {
 			for (let s of [
 				{ steps: [['getPanel', {}, { id: 7, url: 'https://example.org/' }]] },
-				{ prefs: { 'panel.hiddenSites': ['www.nejm.org'] }, steps: [['getPanel', {}, TAB]] },
+				{ prefs: { 'panel.hiddenHosts': ['www.nejm.org'] }, steps: [['getPanel', {}, TAB]] },
 				{ prefs: { 'panel.enabled': false }, steps: [['getPanel', {}, TAB]] },
 			]) {
 				let { results } = await run(Object.assign({ answer: HELD }, s));
@@ -258,7 +258,7 @@ describe('PagePanel', function () {
 
 		it('takes the click on a site where the card is hidden, too', async function () {
 			let { results } = await run({
-				answer: HELD, prefs: { 'panel.hiddenSites': ['www.nejm.org'] }, steps: [['acknowledge', TAB]],
+				answer: HELD, prefs: { 'panel.hiddenHosts': ['www.nejm.org'] }, steps: [['acknowledge', TAB]],
 			});
 			assert.equal(results[0], true);
 		});
@@ -324,15 +324,15 @@ describe('PagePanel', function () {
 					['getPanel', {}, TAB], ['getPanel', { force: true }, TAB],
 				],
 			});
-			assert.deepEqual(prefs['panel.hiddenSites'], ['www.nejm.org']);
+			assert.deepEqual(prefs['panel.hiddenHosts'], ['www.nejm.org']);
 			assert.deepEqual(calls.filter(c => c[0] == 'pagePanel.remove').length, 3);
 			assert.equal(results[3].show, false);
 			assert.include(results[4], { show: true, siteHidden: true });
 			({ prefs } = await run({
-				prefs: { 'panel.hiddenSites': ['a.org', 'www.nejm.org'] },
+				prefs: { 'panel.hiddenHosts': ['a.org', 'www.nejm.org'] },
 				steps: [['setSiteHidden', false, TAB]],
 			}));
-			assert.deepEqual(prefs['panel.hiddenSites'], ['a.org']);
+			assert.deepEqual(prefs['panel.hiddenHosts'], ['a.org']);
 		});
 	});
 
