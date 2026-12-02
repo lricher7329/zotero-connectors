@@ -716,6 +716,24 @@
 	"pagePanel_openInZotero": {
 		"message": "Open in Zotero"
 	},
+	"pagePanel_openPDF": {
+		"message": "Open PDF"
+	},
+	"pagePanel_showInLibrary": {
+		"message": "Show in Library"
+	},
+	"pagePanel_settings": {
+		"message": "Settings"
+	},
+	"pagePanel_setting_autoPDF": {
+		"message": "Get the PDF automatically when adding to the library"
+	},
+	"pagePanel_setting_showCard": {
+		"message": "Show this card on article pages"
+	},
+	"pagePanel_allSettings": {
+		"message": "All settings…"
+	},
 	"pagePanel_getPDF": {
 		"message": "Get PDF"
 	},

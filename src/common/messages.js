@@ -318,6 +318,9 @@ var MESSAGES = {
 			background: {minArgs: 1}
 		},
 		hideSite: true,
+		setSetting: {
+			background: {minArgs: 2}
+		},
 		resize: {
 			background: {minArgs: 1}
 		},

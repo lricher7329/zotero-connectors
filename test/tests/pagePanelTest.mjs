@@ -91,7 +91,10 @@ async function run(s) {
 	}, s);
 }
 
-const HELD = { inLibrary: true, itemKey: 'ABCD1234', title: 'Paper', hasPDF: true, queueStatus: null, lastError: null };
+const HELD = {
+	inLibrary: true, itemKey: 'ABCD1234', title: 'Paper', hasPDF: true, pdfKey: 'PDFKEY01',
+	queueStatus: null, lastError: null,
+};
 
 describe('PagePanel', function () {
 	describe('identifiers', function () {
@@ -233,6 +236,7 @@ describe('PagePanel', function () {
 			});
 			assert.include(results[0], { show: true, hasProxy: true, collapsed: false });
 			assert.equal(results[0].status.itemKey, 'ABCD1234');
+			assert.deepEqual(results[0].settings, { autoPDF: true, showCard: true });
 		});
 
 		it('is not offered without an identifier, on a hidden site, or when turned off', async function () {
@@ -263,6 +267,18 @@ describe('PagePanel', function () {
 				assert.equal(results[0], false, JSON.stringify(s));
 				assert.notInclude(calls.map(c => c[0]), 'pagePanelFrame.show');
 			}
+		});
+
+		it('changes the settings its gear offers, and goes away when turned off', async function () {
+			let { calls, prefs, button } = await run({
+				steps: [['setSetting', 'autoPDF', false, TAB], ['setSetting', 'showCard', false, TAB]],
+			});
+			assert.equal(prefs['proxyPDF.enabled'], false);
+			assert.equal(prefs['panel.enabled'], false);
+			assert.deepEqual(calls.map(c => c[0]), ['pagePanel.remove']);
+			assert.equal(button.text, '');
+			let failed = await run({ steps: [['setSetting', 'debug.log', true, TAB]] }).catch(e => e);
+			assert.instanceOf(failed, Error);
 		});
 
 		it('can be hidden for a site', async function () {
@@ -302,6 +318,8 @@ describe('PagePanel', function () {
 						primary: shown('primary') ? primary.dataset.action : null,
 						busy: primary.disabled,
 						open: shown('open') ? document.getElementById('open').getAttribute('href') : null,
+						openPDF: shown('open-pdf') ? document.getElementById('open-pdf').getAttribute('href') : null,
+						settings: shown('settings'),
 						saveAgain: shown('save-again'),
 						publisherProxy: shown('publisher-proxy'),
 						publisher: shown('publisher'),
@@ -335,8 +353,10 @@ describe('PagePanel', function () {
 			assert.equal(card.status, 'In Library · PDF ✓');
 			assert.equal(card.title, 'Paper');
 			assert.isNull(card.primary);
+			assert.equal(card.openPDF, 'zotero://open-pdf/library/items/PDFKEY01');
 			assert.equal(card.open, 'zotero://select/library/items/ABCD1234');
 			assert.isTrue(card.saveAgain);
+			assert.isFalse(card.settings);
 		});
 
 		it('offers the PDF for an article held without one', async function () {
@@ -361,6 +381,20 @@ describe('PagePanel', function () {
 			assert.equal(card.detail, 'No PDF link on journals.lww.com');
 			assert.equal(card.primary, 'retryPDF');
 			assert.isTrue(card.publisherProxy);
+		});
+
+		it('opens the settings from the gear', async function () {
+			await show(Object.assign({}, STATUS, HELD), { settings: { autoPDF: false, showCard: true } });
+			let settings = await tab.runInPage(function () {
+				document.getElementById('gear').click();
+				let node = document.getElementById('settings');
+				return {
+					shown: !node.hidden && node.getClientRects().length > 0,
+					autoPDF: document.getElementById('setting-autoPDF').checked,
+					showCard: document.getElementById('setting-showCard').checked,
+				};
+			});
+			assert.deepEqual(settings, { shown: true, autoPDF: false, showCard: true });
 		});
 
 		it('says when Zotero is closed', async function () {

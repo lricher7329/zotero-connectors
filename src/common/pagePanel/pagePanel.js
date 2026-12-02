@@ -38,6 +38,7 @@
 	let pollUntil = 0;
 	let pollTimer = null;
 	let message = '';
+	let settingsOpen = false;
 
 	let getString = (name, sub) => Zotero.getString('pagePanel_' + name, sub);
 
@@ -111,9 +112,18 @@
 			retryPDF: getString('tryAgain'),
 		}[view.primary] || '';
 
+		// With the PDF's key the PDF is the main action and the item in the library a link;
+		// an older plugin gives no key, and the item is all there is to open
+		let canOpenPDF = openIsPrimary && !!status.pdfKey;
+		el.openPDF.hidden = !canOpenPDF;
+		if (canOpenPDF) el.openPDF.href = 'zotero://open-pdf/library/items/' + status.pdfKey;
 		el.open.hidden = !view.canOpen;
-		el.open.classList.toggle('primary', openIsPrimary);
+		el.open.classList.toggle('primary', openIsPrimary && !canOpenPDF);
+		el.open.textContent = getString(canOpenPDF ? 'showInLibrary' : 'openInZotero');
 		if (view.canOpen) el.open.href = 'zotero://select/library/items/' + status.itemKey;
+		el.settings.hidden = !settingsOpen;
+		el.autoPDF.checked = !!(panel.settings && panel.settings.autoPDF);
+		el.showCard.checked = !panel.settings || panel.settings.showCard !== false;
 		el.saveAgain.hidden = !view.canSaveAgain;
 		el.publisherProxy.hidden = !(status.doi && panel.hasProxy);
 		el.publisher.hidden = !status.doi;
@@ -189,11 +199,17 @@
 			['card', 'card'], ['status', 'status'], ['collapse', 'collapse'], ['close', 'close'],
 			['title', 'title'], ['detail', 'detail'], ['primary', 'primary'], ['open', 'open'],
 			['saveAgain', 'save-again'], ['publisherProxy', 'publisher-proxy'], ['publisher', 'publisher'],
+			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
+			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
 		el.close.title = getString('hideOnSite');
-		el.open.textContent = getString('openInZotero');
+		el.openPDF.textContent = getString('openPDF');
+		el.gear.title = getString('settings');
+		el.autoPDF.nextElementSibling.textContent = getString('setting_autoPDF');
+		el.showCard.nextElementSibling.textContent = getString('setting_showCard');
+		el.allSettings.textContent = getString('allSettings');
 		el.saveAgain.textContent = getString('saveAgain');
 		el.publisherProxy.textContent = Zotero.getString('goToPublisherWithProxy');
 		el.publisher.textContent = Zotero.getString('goToPublisher');
@@ -201,6 +217,18 @@
 		el.collapse.addEventListener('click', () => setCollapsed(!panel.collapsed));
 		el.status.addEventListener('click', () => panel.collapsed && setCollapsed(false));
 		el.close.addEventListener('click', () => Zotero.PagePanel.hideSite());
+		el.gear.addEventListener('click', () => {
+			settingsOpen = !settingsOpen;
+			panel.collapsed = false;
+			render();
+		});
+		for (let name of ['autoPDF', 'showCard']) {
+			el[name].addEventListener('change', () => {
+				panel.settings = Object.assign({}, panel.settings, { [name]: el[name].checked });
+				Zotero.PagePanel.setSetting(name, el[name].checked);
+			});
+		}
+		el.allSettings.addEventListener('click', () => Zotero.Connector_Browser.openPreferences('general'));
 		el.primary.addEventListener('click', () => {
 			let action = el.primary.dataset.action;
 			if (action == 'save') save();

@@ -36,6 +36,12 @@ Zotero.PagePanel = new function () {
 		noPDF: { text: '•', color: '#b26a00', string: 'pagePanel_inLibraryNoPDF' },
 	};
 
+	// The settings the card's gear offers, and the preferences behind them
+	const SETTINGS = {
+		autoPDF: 'proxyPDF.enabled',
+		showCard: 'panel.enabled',
+	};
+
 	// tab ID -> { url, time, status }
 	this._cache = new Map();
 
@@ -149,7 +155,23 @@ Zotero.PagePanel = new function () {
 			status,
 			hasProxy: !!(Zotero.Prefs.get('proxyPDF.enabled') && Zotero.ProxyPDF._getLoginURL()),
 			collapsed: !!Zotero.Prefs.get('panel.collapsed'),
+			settings: {
+				autoPDF: !!Zotero.Prefs.get(SETTINGS.autoPDF),
+				showCard: !!Zotero.Prefs.get(SETTINGS.showCard),
+			},
 		};
+	};
+
+	/**
+	 * Change one of the settings the card's gear offers
+	 */
+	this.setSetting = async function (name, value, tab) {
+		if (!SETTINGS[name]) throw new Error(`PagePanel: Unknown setting ${name}`);
+		Zotero.Prefs.set(SETTINGS[name], !!value);
+		if (name == 'showCard' && !value && tab) {
+			await this._setBadge(tab, null);
+			return Zotero.Messaging.sendMessage('pagePanel.remove', null, tab, 0);
+		}
 	};
 
 	/**

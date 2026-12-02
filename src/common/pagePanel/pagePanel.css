@@ -106,7 +106,7 @@ html, body {
 	display: none;
 }
 
-.link, #open {
+.link, #open, #open-pdf {
 	display: block;
 	border: none;
 	background: none;
@@ -118,16 +118,16 @@ html, body {
 	cursor: pointer;
 }
 
-.link:hover, #open:hover {
+.link:hover, #open:hover, #open-pdf:hover {
 	text-decoration: underline;
 }
 
-.link[hidden], #open[hidden] {
+.link[hidden], #open[hidden], #open-pdf[hidden] {
 	display: none;
 }
 
-/* "Open in Zotero" as the main action when the PDF is already there */
-#open.primary {
+/* A link as the main action: the PDF when it is there, else the item in Zotero */
+#open.primary, #open-pdf.primary {
 	margin-bottom: 6px;
 	padding: 5px 8px;
 	border: 1px solid #2a5db0;
@@ -138,6 +138,27 @@ html, body {
 	text-align: center;
 }
 
-#open.primary:hover {
+#open.primary:hover, #open-pdf.primary:hover {
 	text-decoration: none;
+}
+
+#settings {
+	padding: 8px 10px 10px;
+	border-top: 1px solid #e2e2e2;
+	font-size: 12px;
+}
+
+#settings[hidden], .collapsed #settings {
+	display: none;
+}
+
+#settings label {
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+#settings input {
+	margin: 2px 0 0;
 }
