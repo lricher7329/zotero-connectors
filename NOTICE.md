@@ -14,6 +14,7 @@ licence as the original. See [COPYING](COPYING). The original copyright notices 
 |---|---|---|
 | 2026-12-02 | Fetch a publisher PDF through the institutional proxy when the saved page offers none | `src/common/proxyPDF.js` (new), `src/common/itemSaver.js`, `src/common/messages.js`, `src/common/zotero.js`, `src/common/preferences/preferences.jsx`, `src/messages.json`, `gulpfile.js`, `test/tests/proxyPDFTest.mjs` (new) |
 | 2026-12-02 | Work a queue of items needing PDFs, kept by the Zotero MCP plugin, with rate limits | `src/common/pdfQueueWorker.js` (new), `src/common/proxyPDF.js`, `src/common/zotero.js`, `src/browserExt/manifest.json`, `src/browserExt/manifest-v3.json` (adds the `alarms` permission), `gulpfile.js`, `test/tests/pdfQueueWorkerTest.mjs` (new) |
+| 2026-12-02 | Menu items on the toolbar button and page: Go to Publisher with Proxy, Go to Publisher | `src/browserExt/background.js`, `src/common/proxyPDF.js`, `src/messages.json` |
 
 ## Before distributing a build
 

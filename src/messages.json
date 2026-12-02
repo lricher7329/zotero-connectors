@@ -671,6 +671,12 @@
 	"reloadViaProxy": {
 		"message": "Reload via Proxy"
 	},
+	"goToPublisherWithProxy": {
+		"message": "Go to Publisher with Proxy"
+	},
+	"goToPublisher": {
+		"message": "Go to Publisher"
+	},
 	"reloadVia": {
 		"message": "Reload via $1"
 	},
