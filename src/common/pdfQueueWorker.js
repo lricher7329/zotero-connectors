@@ -48,15 +48,36 @@ Zotero.PDFQueueWorker = new function () {
 	this.init = function () {
 		// Safari's background page can't send the proxy session's cookies
 		if (Zotero.isSafari) return;
-		if (typeof browser != 'undefined' && browser.alarms) {
-			browser.alarms.create(ALARM_NAME, { periodInMinutes: ALARM_PERIOD_MINUTES });
-			browser.alarms.onAlarm.addListener((alarm) => {
-				if (alarm.name == ALARM_NAME) this.tick();
+		if (this._hasAlarms()) {
+			// Creating an alarm that already exists would restart its timer every time the
+			// service worker wakes
+			chrome.alarms.get(ALARM_NAME, (alarm) => {
+				if (!alarm) chrome.alarms.create(ALARM_NAME, { periodInMinutes: ALARM_PERIOD_MINUTES });
 			});
 		}
 		else {
 			setInterval(() => this.tick(), ALARM_PERIOD_MINUTES * 60e3);
 		}
+	};
+
+	this._hasAlarms = function () {
+		return typeof chrome != 'undefined' && !!chrome.alarms;
+	};
+
+	/**
+	 * Must be called while the background script is first evaluated. The alarm is what wakes
+	 * a stopped MV3 service worker, and the browser only delivers that event to listeners
+	 * registered before the script's first turn ends -- not to one added after Zotero.init()'s
+	 * awaits.
+	 */
+	this.listen = function () {
+		if (!this._hasAlarms()) return;
+		chrome.alarms.onAlarm.addListener(async (alarm) => {
+			if (alarm.name != ALARM_NAME) return;
+			await Zotero.initDeferred.promise;
+			if (Zotero.isSafari) return;
+			this.tick();
+		});
 	};
 
 	/**
@@ -202,3 +223,5 @@ Zotero.PDFQueueWorker = new function () {
 		Zotero.Prefs.set('proxyPDF.queue.dayCount', count);
 	};
 };
+
+Zotero.PDFQueueWorker.listen();
