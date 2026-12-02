@@ -1,0 +1,205 @@
+/*
+	***** BEGIN LICENSE BLOCK *****
+	
+	Copyright © 2026 Lawrence Richer
+	
+	This file is part of a modified version of Zotero Connector. It was added
+	on 2026-12-02 and is not part of Zotero.
+	
+	This program is free software: you can redistribute it and/or modify
+	it under the terms of the GNU Affero General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+	
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU Affero General Public License for more details.
+
+	You should have received a copy of the GNU Affero General Public License
+	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+	
+	***** END LICENSE BLOCK *****
+*/
+
+/**
+ * Works the PDF queue kept by the Zotero MCP plugin.
+ *
+ * Items in Zotero that need a PDF are queued by the plugin. This worker takes one at a time,
+ * finds the publisher's PDF through the institutional proxy (Zotero.ProxyPDF), downloads it with
+ * the browser's proxy session, and posts it back to Zotero.
+ *
+ * It is deliberately slow. Library proxies and publishers treat rapid, repeated downloads as
+ * abuse, so there is a minimum gap between downloads, a daily cap, and a pause after repeated
+ * refusals or an expired sign-in. The limits are preferences; raise them with care.
+ */
+Zotero.PDFQueueWorker = new function () {
+	const ALARM_NAME = 'pdfQueueWorker';
+	const ALARM_PERIOD_MINUTES = 1;
+	const DOWNLOAD_TIMEOUT = 60000;
+	// After an expired sign-in or repeated refusals, don't try again for this long
+	const LOGIN_PAUSE = 30 * 60e3;
+	const BLOCKED_PAUSE = 12 * 3600e3;
+	// Plugin endpoints missing (plugin not installed or disabled)
+	const NO_PLUGIN_PAUSE = 60 * 60e3;
+	const MAX_CONSECUTIVE_BLOCKS = 3;
+	
+	this._running = false;
+	this._consecutiveBlocks = 0;
+	
+	this.init = function () {
+		// Safari's background page can't send the proxy session's cookies
+		if (Zotero.isSafari) return;
+		if (typeof browser != 'undefined' && browser.alarms) {
+			browser.alarms.create(ALARM_NAME, { periodInMinutes: ALARM_PERIOD_MINUTES });
+			browser.alarms.onAlarm.addListener((alarm) => {
+				if (alarm.name == ALARM_NAME) this.tick();
+			});
+		}
+		else {
+			setInterval(() => this.tick(), ALARM_PERIOD_MINUTES * 60e3);
+		}
+	};
+	
+	/**
+	 * Process at most one queue entry, if the limits allow it
+	 *
+	 * @return {Promise<String>} What happened, for logging and tests
+	 */
+	this.tick = async function () {
+		if (this._running) return 'busy';
+		this._running = true;
+		try {
+			let outcome = await this._tick();
+			Zotero.debug(`PDFQueueWorker: ${outcome}`);
+			return outcome;
+		}
+		catch (e) {
+			Zotero.debug(`PDFQueueWorker: Unexpected error: ${e}`);
+			return 'error';
+		}
+		finally {
+			this._running = false;
+		}
+	};
+	
+	this._tick = async function () {
+		if (!Zotero.Prefs.get('proxyPDF.enabled') || !Zotero.Prefs.get('proxyPDF.queue.enabled')) {
+			return 'disabled';
+		}
+		let now = Date.now();
+		if (now < Zotero.Prefs.get('proxyPDF.queue.pausedUntil')) return 'paused';
+		let minInterval = Math.max(Zotero.Prefs.get('proxyPDF.queue.minIntervalSec'), 10) * 1000;
+		if (now - Zotero.Prefs.get('proxyPDF.queue.lastRun') < minInterval) return 'waiting';
+		if (this._getDayCount() >= Zotero.Prefs.get('proxyPDF.queue.dailyMax')) return 'daily limit reached';
+		if (!(await Zotero.Connector.checkIsOnline())) return 'zotero offline';
+		
+		let entry;
+		try {
+			let response = await Zotero.Connector.callMethod('pdfQueue/next', {});
+			entry = response && response.entry;
+		}
+		catch (e) {
+			if (e.status == 404) {
+				this._pause(NO_PLUGIN_PAUSE);
+				return 'queue not available in Zotero';
+			}
+			throw e;
+		}
+		if (!entry) return 'queue empty';
+		
+		// Counts against the limits whether or not it succeeds -- the proxy and publisher
+		// see the requests either way
+		Zotero.Prefs.set('proxyPDF.queue.lastRun', now);
+		this._incrementDayCount();
+		return this._process(entry);
+	};
+	
+	this._process = async function (entry) {
+		let result = await Zotero.ProxyPDF._resolve({ DOI: entry.DOI }, null);
+		if (result && result.needsLogin) {
+			// Says nothing about this item, so it doesn't use up one of its attempts
+			await this._fail(entry, 'Library proxy sign-in needed', { countAttempt: false });
+			this._pause(LOGIN_PAUSE);
+			return `sign-in needed for ${entry.itemKey}`;
+		}
+		if (!result || !result.url) {
+			await this._fail(entry, 'No PDF found on the publisher page');
+			return `no PDF found for ${entry.itemKey}`;
+		}
+		
+		let xhr = await Zotero.HTTP.request("GET", result.url, {
+			responseType: "arraybuffer",
+			timeout: DOWNLOAD_TIMEOUT,
+			successCodes: false,
+			referrer: result.referrer,
+		});
+		let problem = this._getDownloadProblem(xhr);
+		if (problem) {
+			if (xhr.status == 403 || xhr.status == 429) {
+				this._consecutiveBlocks++;
+				if (this._consecutiveBlocks >= MAX_CONSECUTIVE_BLOCKS) {
+					this._consecutiveBlocks = 0;
+					this._pause(BLOCKED_PAUSE);
+				}
+			}
+			await this._fail(entry, problem);
+			return `download failed for ${entry.itemKey}: ${problem}`;
+		}
+		this._consecutiveBlocks = 0;
+		
+		await Zotero.Connector.callMethod({
+			method: 'pdfQueue/attach',
+			headers: {
+				"Content-Type": "application/pdf",
+				"X-Metadata": JSON.stringify({ itemKey: entry.itemKey, url: result.url }),
+			},
+			timeout: DOWNLOAD_TIMEOUT,
+		}, xhr.response);
+		return `attached PDF to ${entry.itemKey}`;
+	};
+	
+	/**
+	 * @return {String|null} Why the response isn't a usable PDF, or null if it is
+	 */
+	this._getDownloadProblem = function (xhr) {
+		if (xhr.status < 200 || xhr.status >= 400) return `HTTP ${xhr.status}`;
+		let bytes = xhr.response && new Uint8Array(xhr.response, 0, Math.min(5, xhr.response.byteLength));
+		// %PDF-
+		let isPDF = bytes && bytes.length == 5
+			&& bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46 && bytes[4] == 0x2d;
+		return isPDF ? null : 'Publisher did not return a PDF';
+	};
+	
+	this._fail = async function (entry, reason, options = {}) {
+		try {
+			await Zotero.Connector.callMethod('pdfQueue/fail', Object.assign({
+				itemKey: entry.itemKey,
+				reason,
+			}, options));
+		}
+		catch (e) {
+			Zotero.debug(`PDFQueueWorker: Could not report failure for ${entry.itemKey}: ${e}`);
+		}
+	};
+	
+	this._pause = function (ms) {
+		Zotero.Prefs.set('proxyPDF.queue.pausedUntil', Date.now() + ms);
+	};
+	
+	this._today = function () {
+		return new Date().toISOString().slice(0, 10);
+	};
+	
+	this._getDayCount = function () {
+		return Zotero.Prefs.get('proxyPDF.queue.day') == this._today()
+			? Zotero.Prefs.get('proxyPDF.queue.dayCount')
+			: 0;
+	};
+	
+	this._incrementDayCount = function () {
+		let count = this._getDayCount() + 1;
+		Zotero.Prefs.set('proxyPDF.queue.day', this._today());
+		Zotero.Prefs.set('proxyPDF.queue.dayCount', count);
+	};
+};

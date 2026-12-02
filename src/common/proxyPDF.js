@@ -44,7 +44,16 @@ Zotero.ProxyPDF = new function () {
 	 *     `{ needsLogin: true }` if the proxy session has expired, or null if the feature is off
 	 *     or no PDF could be found
 	 */
-	this.resolve = async function (item, tab) {
+	this.resolve = function (item, tab) {
+		return this._resolve(item, () => this._notifyLogin(tab));
+	};
+	
+	/**
+	 * @param {Object} item
+	 * @param {Function} [onNeedsLogin] - Called when the proxy session has expired. Background
+	 *     callers that shouldn't interrupt the user pass nothing.
+	 */
+	this._resolve = async function (item, onNeedsLogin) {
 		try {
 			if (!Zotero.Prefs.get('proxyPDF.enabled')) return null;
 
@@ -70,7 +79,7 @@ Zotero.ProxyPDF = new function () {
 			let pageURL = xhr.responseURL || proxiedLandingURL;
 			if (this._isLoginPage(pageURL)) {
 				Zotero.debug("ProxyPDF: Proxy session has expired");
-				this._notifyLogin(tab);
+				if (onNeedsLogin) onNeedsLogin();
 				return { needsLogin: true };
 			}
 			if (xhr.status < 200 || xhr.status >= 400) {

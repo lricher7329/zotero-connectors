@@ -212,6 +212,7 @@ var Zotero = global.Zotero = new function() {
 		await Zotero.i18n.init();
 		Zotero.Translators.init();
 		await Zotero.Proxies.init();
+		Zotero.PDFQueueWorker.init();
 		await this._initDateFormatsJSON();
 		Zotero.initDeferred.resolve();
 		if (Zotero.GoogleDocs.API.init) {
@@ -363,6 +364,15 @@ Zotero.Prefs = new function() {
 		// loginURL is the proxy's login prefix, e.g. https://login.proxy.example.edu/login?url=
 		"proxyPDF.enabled": true,
 		"proxyPDF.loginURL": "",
+		// Fetch PDFs for items queued in Zotero (needs the Zotero MCP plugin). Kept slow on
+		// purpose: proxies and publishers treat rapid downloading as abuse.
+		"proxyPDF.queue.enabled": true,
+		"proxyPDF.queue.minIntervalSec": 60,
+		"proxyPDF.queue.dailyMax": 50,
+		"proxyPDF.queue.lastRun": 0,
+		"proxyPDF.queue.pausedUntil": 0,
+		"proxyPDF.queue.day": "",
+		"proxyPDF.queue.dayCount": 0,
 		
 		"integration.googleDocs.enabled": true,
 		"integration.googleDocs.useV2API": false,
