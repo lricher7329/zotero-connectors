@@ -362,6 +362,8 @@ Zotero.Prefs = new function() {
 		
 		// Fetch publisher PDFs through the institutional proxy when the saved page has none.
 		// loginURL is the proxy's login prefix, e.g. https://login.proxy.example.edu/login?url=
+		"panel.enabled": true,
+		"panel.steadyIcon": true,
 		"proxyPDF.enabled": true,
 		"proxyPDF.loginURL": "",
 		// Fetch PDFs for items queued in Zotero (needs the Zotero MCP plugin). Kept slow on

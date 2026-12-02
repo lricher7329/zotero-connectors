@@ -677,6 +677,12 @@
 	"goToPublisher": {
 		"message": "Go to Publisher"
 	},
+	"pagePanel_inLibraryWithPDF": {
+		"message": "In Library, with PDF"
+	},
+	"pagePanel_inLibraryNoPDF": {
+		"message": "In Library, no PDF"
+	},
 	"reloadVia": {
 		"message": "Reload via $1"
 	},

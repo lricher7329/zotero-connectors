@@ -780,6 +780,11 @@ Zotero.Connector_Browser = new function() {
 			_showPublisherContextMenuItems();
 		}
 		
+		// Library state of the page's article on the button. Not awaited: it asks Zotero.
+		if (Zotero.PagePanel && !isPDF) {
+			Zotero.PagePanel.updateToolbar(tab);
+		}
+		
 		if (!Zotero.isChromium) {
 			_showPreferencesContextMenuItem();
 			_showTabContextMenuItem();
@@ -1116,6 +1121,7 @@ Zotero.Connector_Browser = new function() {
 	function _clearInfoForTab(tabID) {
 		delete _tabInfo[tabID];
 		delete _tabInjections[tabID];
+		if (Zotero.PagePanel) Zotero.PagePanel.onTabRemoved(tabID);
 	}
 	
 	function _updateInfoForTab(tabId, url) {

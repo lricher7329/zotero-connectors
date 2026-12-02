@@ -300,6 +300,14 @@ var MESSAGES = {
 		canResolve: true,
 		resolve: true,
 	},
+	PagePanel: {
+		getStatus: {
+			background: {minArgs: 1}
+		},
+		requestPDF: {
+			background: {minArgs: 1}
+		},
+	},
 	Proxies: {
 		loadPrefs: false,
 		validate: true,

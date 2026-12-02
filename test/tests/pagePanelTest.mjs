@@ -1,0 +1,232 @@
+/*
+	***** BEGIN LICENSE BLOCK *****
+
+	Copyright © 2026 Lawrence Richer
+
+	This file is part of a modified version of Zotero Connector. It was added
+	on 2026-12-02 and is not part of Zotero.
+
+	This program is free software: you can redistribute it and/or modify
+	it under the terms of the GNU Affero General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU Affero General Public License for more details.
+
+	You should have received a copy of the GNU Affero General Public License
+	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+	***** END LICENSE BLOCK *****
+*/
+
+import { background } from '../support/utils.mjs';
+
+const TAB = { id: 7, url: 'https://www.nejm.org/doi/full/10.1056/NEJMoa0900854' };
+
+/**
+ * Runs Zotero.PagePanel calls in the background page with the page, Zotero and the browser
+ * button stubbed.
+ *
+ * @param {Object} s
+ * @param {Object} [s.page] - What the page's meta tags give: { doi, pmid }
+ * @param {Object} [s.answer] - What libraryStatus answers
+ * @param {Number} [s.failStatus] - Make connector calls fail with this HTTP status (0: offline)
+ * @param {Boolean} [s.offline]
+ * @param {Object} [s.prefs]
+ * @param {Array} s.steps - [method, ...args] calls on Zotero.PagePanel, in order
+ */
+async function run(s) {
+	return background(async function (s) {
+		let panel = Zotero.PagePanel;
+		panel._cache.clear();
+		let prefs = Object.assign({ 'panel.enabled': true, 'panel.steadyIcon': true }, s.prefs || {});
+		let calls = [];
+		let button = {};
+		let stubs = [
+			sinon.stub(Zotero.Prefs, 'get').callsFake(name => prefs[name]),
+			sinon.stub(panel, '_readPage').callsFake(async () => s.page || null),
+			sinon.stub(Zotero.Connector, 'checkIsOnline').resolves(!s.offline),
+			sinon.stub(Zotero.Connector, 'callMethod').callsFake(async (method, data) => {
+				calls.push([method, data]);
+				if (s.failStatus !== undefined) {
+					throw new Zotero.Connector.CommunicationError('failed', s.failStatus);
+				}
+				return method == 'libraryStatus' ? s.answer : { outcome: 'queued', reason: null };
+			}),
+			sinon.stub(Zotero.PDFQueueWorker, 'tick').callsFake(async () => calls.push(['tick'])),
+			sinon.stub(browser.action, 'setIcon').callsFake(async o => { button.icon = o.path[32]; }),
+			sinon.stub(browser.action, 'setBadgeText').callsFake(async o => { button.text = o.text; }),
+			sinon.stub(browser.action, 'setBadgeBackgroundColor').callsFake(async o => { button.color = o.color; }),
+			sinon.stub(browser.action, 'getTitle').resolves('Save to Zotero'),
+			sinon.stub(browser.action, 'setTitle').callsFake(async o => { button.title = o.title; }),
+		];
+		try {
+			let results = [];
+			for (let [method, ...args] of s.steps) {
+				results.push(await panel[method](...args));
+			}
+			return { results, calls, button };
+		}
+		finally {
+			stubs.forEach(stub => stub.restore());
+			panel._cache.clear();
+		}
+	}, s);
+}
+
+const HELD = { inLibrary: true, itemKey: 'ABCD1234', title: 'Paper', hasPDF: true, queueStatus: null, lastError: null };
+
+describe('PagePanel', function () {
+	describe('identifiers', function () {
+		const identify = (page, url) => background(
+			(page, url) => Zotero.PagePanel._getIdentifiers(page, url), page, url
+		);
+
+		it('takes the DOI and PMID from the citation tags', async function () {
+			assert.deepEqual(
+				await identify({ doi: 'doi:10.2337/diacare.8.5.491', pmid: ' 4053936 ' }, 'https://example.org/a'),
+				{ doi: '10.2337/diacare.8.5.491', pmid: '4053936' }
+			);
+		});
+
+		it('falls back to a DOI in the address', async function () {
+			for (let url of [
+				'https://www.nejm.org/doi/full/10.1056/NEJMoa0900854',
+				'https://www-nejm-org.login.ezproxy.library.ualberta.ca/doi/10.1056/NEJMoa0900854?query=x',
+				'https://onlinelibrary.wiley.com/doi/epdf/10.1056%2FNEJMoa0900854',
+			]) {
+				assert.equal((await identify(null, url)).doi, '10.1056/NEJMoa0900854', url);
+			}
+		});
+
+		it('falls back to a PubMed address, proxied or not', async function () {
+			for (let url of [
+				'https://pubmed.ncbi.nlm.nih.gov/4053936/',
+				'https://pubmed-ncbi-nlm-nih-gov.login.ezproxy.library.ualberta.ca/4053936',
+			]) {
+				assert.equal((await identify({}, url)).pmid, '4053936', url);
+			}
+		});
+
+		it('finds nothing on a page that names no article', async function () {
+			for (let url of [
+				'https://pubmed.ncbi.nlm.nih.gov/?term=autonomic',
+				'https://example.org/12345/',
+				'https://www.nejm.org/toc/nejm/current',
+				'not a url',
+			]) {
+				assert.deepEqual(await identify({ doi: 'see paper', pmid: 'n/a' }, url), { doi: null, pmid: null }, url);
+			}
+		});
+	});
+
+	describe('getStatus', function () {
+		it('asks Zotero about the page\'s article', async function () {
+			let { results, calls } = await run({
+				page: { pmid: '123' }, answer: HELD, steps: [['getStatus', TAB]],
+			});
+			assert.deepEqual(calls, [['libraryStatus', { doi: '10.1056/NEJMoa0900854', pmid: '123' }]]);
+			assert.deepEqual(results[0], Object.assign(
+				{ doi: '10.1056/NEJMoa0900854', pmid: '123', online: true, plugin: true }, HELD
+			));
+		});
+
+		it('asks nothing for a page without an identifier', async function () {
+			let { results, calls } = await run({
+				steps: [['getStatus', { id: 7, url: 'https://example.org/' }]],
+			});
+			assert.deepEqual(calls, []);
+			assert.deepEqual(results[0], { doi: null, pmid: null });
+		});
+
+		it('keeps the answer for the same page, unless asked afresh', async function () {
+			let { calls } = await run({
+				answer: HELD,
+				steps: [
+					['getStatus', TAB],
+					['getStatus', TAB],
+					['getStatus', { fresh: true }, TAB],
+					['getStatus', { id: 7, url: 'https://www.nejm.org/doi/full/10.1056/other' }],
+				],
+			});
+			assert.lengthOf(calls, 3);
+		});
+
+		it('says when Zotero is closed', async function () {
+			let { results, calls } = await run({ offline: true, steps: [['getStatus', TAB]] });
+			assert.equal(results[0].online, false);
+			assert.deepEqual(calls, []);
+			({ results } = await run({ failStatus: 0, steps: [['getStatus', TAB]] }));
+			assert.equal(results[0].online, false);
+		});
+
+		it('says when Zotero has no plugin to answer', async function () {
+			let { results } = await run({ failStatus: 404, steps: [['getStatus', TAB]] });
+			assert.include(results[0], { online: true, plugin: false });
+			assert.notProperty(results[0], 'inLibrary');
+		});
+	});
+
+	describe('toolbar button', function () {
+		it('shows a tick for an article held with its PDF', async function () {
+			let { button } = await run({ answer: HELD, steps: [['updateToolbar', TAB]] });
+			assert.equal(button.text, '✓');
+			assert.equal(button.icon, 'images/toolbar/z.png');
+			assert.equal(button.title, 'Save to Zotero (In Library, with PDF)');
+		});
+
+		it('shows a dot for an article held without a PDF', async function () {
+			let { button } = await run({
+				answer: Object.assign({}, HELD, { hasPDF: false }), steps: [['updateToolbar', TAB]],
+			});
+			assert.equal(button.text, '•');
+			assert.include(button.title, 'no PDF');
+		});
+
+		it('shows no badge otherwise', async function () {
+			for (let s of [{ answer: { inLibrary: false } }, { offline: true }, { failStatus: 404 }]) {
+				let { button } = await run(Object.assign({ steps: [['updateToolbar', TAB]] }, s));
+				assert.equal(button.text, '', JSON.stringify(s));
+				assert.notProperty(button, 'title');
+			}
+		});
+
+		it('leaves the icon alone when the steady icon is off', async function () {
+			let { button } = await run({
+				answer: HELD, prefs: { 'panel.steadyIcon': false }, steps: [['updateToolbar', TAB]],
+			});
+			assert.notProperty(button, 'icon');
+			assert.equal(button.text, '✓');
+		});
+
+		it('does nothing when the panel is off', async function () {
+			let { button, calls } = await run({
+				answer: HELD, prefs: { 'panel.enabled': false }, steps: [['updateToolbar', TAB]],
+			});
+			assert.deepEqual(button, {});
+			assert.deepEqual(calls, []);
+		});
+	});
+
+	describe('requestPDF', function () {
+		it('queues the item, starts the worker and forgets the cached status', async function () {
+			let { results, calls } = await run({
+				answer: HELD,
+				steps: [['getStatus', TAB], ['requestPDF', 'ABCD1234', TAB], ['getStatus', TAB]],
+			});
+			assert.deepEqual(results[1], { outcome: 'queued', reason: null });
+			assert.deepEqual(calls.map(c => c[0]), ['libraryStatus', 'pdfQueue/request', 'tick', 'libraryStatus']);
+			assert.deepEqual(calls[1][1], { itemKey: 'ABCD1234' });
+		});
+
+		it('explains a refusal', async function () {
+			for (let [failStatus, reason] of [[403, 'import_scope_disabled'], [404, 'plugin_missing'], [0, 'zotero_offline']]) {
+				let { results } = await run({ failStatus, steps: [['requestPDF', 'ABCD1234', TAB]] });
+				assert.deepEqual(results[0], { outcome: 'error', reason });
+			}
+		});
+	});
+});
