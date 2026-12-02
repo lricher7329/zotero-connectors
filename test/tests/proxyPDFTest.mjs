@@ -353,6 +353,27 @@ describe('ProxyPDF', function () {
 			assert.equal(notified, 0);
 		});
 
+		it("goes through the proxy to the site a forwarding address leads to", async function () {
+			let article = 'https://www.publisher.example.com/article/S1';
+			let proxiedArticle = LOGIN_URL + encodeURIComponent(article);
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { responseURL: 'https://login.proxy.example.edu/login?url=x', html: '' },
+					[landing]: { responseURL: landing, html: '' },
+					[proxiedArticle]: { status: 403, responseURL: proxiedHost + '/article/S1', html: '' },
+				},
+				tabPage: { byURL: {
+					[proxiedLanding]: { pdfURL: null, notCovered: true, why: 'x' },
+					[landing]: { pdfURL: null, finalURL: article, why: 'Bot check on www.publisher.example.com' },
+					[proxiedArticle]: { pdfURL: '/article/S1.pdf', pageURL: proxiedHost + '/article/S1' },
+				} },
+			});
+			assert.deepEqual(result, { url: proxiedHost + '/article/S1.pdf', referrer: proxiedHost + '/article/S1' });
+		});
+
 		it("gives the proxy's reason when the site isn't covered and has no open PDF", async function () {
 			let { result } = await resolveWith({
 				item,
@@ -473,7 +494,9 @@ describe('ProxyPDF', function () {
 
 		it('gives up on a loaded page that never shows the tag, and closes the tab', async function () {
 			let { result, removed } = await readWith([{ status: 'complete', url: page }]);
-			assert.deepEqual(result, { pdfURL: null, why: 'No PDF link on journal-example-org.proxy.example.edu' });
+			assert.deepEqual(result, {
+				pdfURL: null, finalURL: page, why: 'No PDF link on journal-example-org.proxy.example.edu',
+			});
 			assert.deepEqual(removed, [99]);
 		});
 
@@ -502,7 +525,8 @@ describe('ProxyPDF', function () {
 				{ status: 'complete', url: 'https://login.login.proxy.example.edu/login?url=x' },
 			]);
 			assert.deepEqual(result, {
-				pdfURL: null, notCovered: true, why: 'Site not available through the library proxy',
+				pdfURL: null, notCovered: true, finalURL: 'https://login.login.proxy.example.edu/login?url=x',
+				why: 'Site not available through the library proxy',
 			});
 		});
 	});

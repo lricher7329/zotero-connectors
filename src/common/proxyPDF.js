@@ -103,19 +103,40 @@ Zotero.ProxyPDF = new function () {
 				Zotero.debug(`ProxyPDF: Found ${proxiedPDFURL}`);
 				return { url: proxiedPDFURL, referrer: found.pageURL };
 			}
+			let why = found.why;
 			if (found.notCovered && proxiedLandingURL != landingURL) {
 				// The proxy answered with a page of its own rather than the publisher's, which
-				// is what it does for a site the library hasn't set it up for. Open-access
-				// journals are often such sites, and their PDFs need no proxy.
+				// is what it does for a site the library hasn't set it up for. Load the page
+				// without the proxy to see where the article really lives.
 				Zotero.debug(`ProxyPDF: Proxy doesn't cover ${landingURL}; trying it directly`);
 				let open = await this._findPDFURL(landingURL);
+				let finalURL = open.pageURL;
+				if (finalURL && !this._sameHost(finalURL, landingURL)) {
+					// The DOI led to a forwarding address (e.g., linkinghub.elsevier.com) that
+					// the proxy doesn't know, but it may well serve the site behind it
+					let proxiedFinalURL = this._toProxy(finalURL);
+					if (proxiedFinalURL && proxiedFinalURL != finalURL) {
+						Zotero.debug(`ProxyPDF: Article is at ${finalURL}; trying that through the proxy`);
+						let second = await this._findPDFURL(proxiedFinalURL);
+						if (second.needsLogin) {
+							if (onNeedsLogin) onNeedsLogin();
+							return { needsLogin: true, reason: REASON_LOGIN };
+						}
+						if (second.pdfURL) {
+							let proxiedPDFURL = this._toProxy(second.pdfURL);
+							if (proxiedPDFURL) return { url: proxiedPDFURL, referrer: second.pageURL };
+						}
+						why = second.why;
+					}
+				}
+				// Open-access journals are often not set up in the proxy, and need none
 				if (open.pdfURL) {
 					Zotero.debug(`ProxyPDF: Found ${open.pdfURL} without the proxy`);
 					return { url: open.pdfURL, referrer: open.pageURL };
 				}
 			}
-			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${found.why}`);
-			return { reason: found.why };
+			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${why}`);
+			return { reason: why };
 		}
 		catch (e) {
 			// Never let a failure here break the save -- the caller falls back to other resolvers
@@ -193,9 +214,12 @@ Zotero.ProxyPDF = new function () {
 			if (last.status == 'complete' && this._isLoginPage(last.url)) {
 				// The proxy's own page without a sign-in form: it has a session but won't
 				// serve this site
-				return { pdfURL: null, notCovered: true, why: "Site not available through the library proxy" };
+				return {
+					pdfURL: null, notCovered: true, finalURL: last.url,
+					why: "Site not available through the library proxy",
+				};
 			}
-			return { pdfURL: null, why: this._describeTabFailure(last) };
+			return { pdfURL: null, finalURL: last.url, why: this._describeTabFailure(last) };
 		}
 		finally {
 			try {
@@ -250,6 +274,8 @@ Zotero.ProxyPDF = new function () {
 		return {
 			why: (page && page.why) || "No PDF link found on the publisher's page",
 			notCovered: !!(page && page.notCovered),
+			// Where the browser ended up, which may be several page-level redirects on
+			pageURL: (page && page.finalURL) || '',
 		};
 	};
 
