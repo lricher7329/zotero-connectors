@@ -27,10 +27,16 @@ import { Tab, background, getExtensionURL, delay } from '../support/utils.mjs';
 const LOGIN_URL = 'https://login.proxy.example.edu/login?url=';
 
 // Runs ProxyPDF.resolve() in the background page with prefs set and HTTP stubbed.
-// `responses` maps a URL prefix to { status, responseURL, html }.
-async function resolveWith({ item, prefs = {}, responses = {} }) {
-	return background(async function (item, prefs, responses) {
+// `responses` maps a URL prefix to { status, responseURL, html }. `tabPage` is what the
+// background-tab reader returns (null if it finds nothing).
+async function resolveWith({ item, prefs = {}, responses = {}, tabPage = null }) {
+	return background(async function (item, prefs, responses, tabPage) {
 		let requested = [];
+		let tabsOpened = [];
+		let tabStub = sinon.stub(Zotero.ProxyPDF, '_readLandingPageInTab').callsFake(async (url) => {
+			tabsOpened.push(url);
+			return tabPage;
+		});
 		let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
 			if (name in prefs) return prefs[name];
 			return prefStub.wrappedMethod.apply(this, arguments);
@@ -53,14 +59,15 @@ async function resolveWith({ item, prefs = {}, responses = {} }) {
 		let notifyStub = sinon.stub(Zotero.ProxyPDF, '_notifyLogin');
 		try {
 			let result = await Zotero.ProxyPDF.resolve(item);
-			return { result, requested, notified: notifyStub.callCount };
+			return { result, requested, tabsOpened, notified: notifyStub.callCount };
 		}
 		finally {
+			tabStub.restore();
 			prefStub.restore();
 			httpStub.restore();
 			notifyStub.restore();
 		}
-	}, item, prefs, responses);
+	}, item, prefs, responses, tabPage);
 }
 
 describe('ProxyPDF', function () {
@@ -214,6 +221,59 @@ describe('ProxyPDF', function () {
 			assert.isNull(result);
 		});
 		
+		it('does not open a tab when the direct request finds the PDF', async function () {
+			let { tabsOpened } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: {
+						responseURL: proxiedHost + '/content/8/5/491',
+						html: '<meta name="citation_pdf_url" content="/content/8/5/491.full.pdf">',
+					},
+				},
+			});
+			assert.lengthOf(tabsOpened, 0);
+		});
+		
+		it('reads the page in a background tab when the publisher blocks the direct request', async function () {
+			let { result, tabsOpened } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { status: 403, responseURL: landing },
+					[proxiedLanding]: {
+						status: 403,
+						responseURL: proxiedHost + '/content/8/5/491',
+						html: '<title>Just a moment...</title>',
+					},
+				},
+				tabPage: {
+					pdfURL: '/care/article-pdf/8/5/491/1.pdf',
+					pageURL: proxiedHost + '/care/article/8/5/491',
+				},
+			});
+			assert.deepEqual(tabsOpened, [proxiedLanding]);
+			assert.deepEqual(result, {
+				url: LOGIN_URL + encodeURIComponent(proxiedHost + '/care/article-pdf/8/5/491/1.pdf'),
+				referrer: proxiedHost + '/care/article/8/5/491',
+			});
+		});
+		
+		it('reports an expired session found by the background tab', async function () {
+			let { result, notified } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { status: 403, responseURL: proxiedHost + '/x', html: '' },
+				},
+				tabPage: { needsLogin: true },
+			});
+			assert.deepEqual(result, { needsLogin: true });
+			assert.equal(notified, 1);
+		});
+		
 		it('rejects a login URL that is not https', async function () {
 			let { result } = await resolveWith({
 				item,
@@ -221,6 +281,86 @@ describe('ProxyPDF', function () {
 				responses: { 'https://doi.org/': { responseURL: landing } },
 			});
 			assert.isNull(result);
+		});
+	});
+	
+	describe('_readLandingPageInTab', function () {
+		// Runs the tab reader with the browser's tab and scripting APIs stubbed.
+		// `states` is what each successive poll sees: { status, url, pdfURL }.
+		async function readWith(states) {
+			return background(async function (states) {
+				let saved = {
+					timeout: Zotero.ProxyPDF._tabTimeout,
+					poll: Zotero.ProxyPDF._tabPollInterval,
+					settle: Zotero.ProxyPDF._tabSettleTime,
+				};
+				Object.assign(Zotero.ProxyPDF, { _tabTimeout: 2000, _tabPollInterval: 10, _tabSettleTime: 60 });
+				let poll = 0;
+				let state = () => states[Math.min(poll, states.length - 1)];
+				let created = [], removed = [];
+				let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
+					if (name == 'proxyPDF.loginURL') return 'https://login.proxy.example.edu/login?url=';
+					return prefStub.wrappedMethod.apply(this, arguments);
+				});
+				let stubs = [
+					prefStub,
+					sinon.stub(browser.tabs, 'create').callsFake(async (options) => {
+						created.push(options);
+						return { id: 99 };
+					}),
+					sinon.stub(browser.tabs, 'get').callsFake(async () => {
+						let s = state();
+						// A tab that is still loading moves on by itself
+						if (s.status != 'complete') poll++;
+						return { id: 99, status: s.status, url: s.url };
+					}),
+					sinon.stub(browser.tabs, 'remove').callsFake(async (id) => {
+						removed.push(id);
+					}),
+					sinon.stub(browser.scripting, 'executeScript').callsFake(async () => {
+						let s = state();
+						poll++;
+						return [{ result: { pdfURL: s.pdfURL || null, pageURL: s.url } }];
+					}),
+				];
+				try {
+					let result = await Zotero.ProxyPDF._readLandingPageInTab('https://login.proxy.example.edu/login?url=x');
+					return { result, created, removed };
+				}
+				finally {
+					stubs.forEach(stub => stub.restore());
+					Object.assign(Zotero.ProxyPDF, {
+						_tabTimeout: saved.timeout, _tabPollInterval: saved.poll, _tabSettleTime: saved.settle,
+					});
+				}
+			}, states);
+		}
+		
+		const page = 'https://journal-example-org.proxy.example.edu/article';
+		
+		it('opens an inactive tab, reads the tag once a bot check clears, and closes the tab', async function () {
+			let { result, created, removed } = await readWith([
+				{ status: 'loading', url: page },
+				{ status: 'complete', url: page },
+				{ status: 'complete', url: page, pdfURL: '/article.pdf' },
+			]);
+			assert.deepEqual(result, { pdfURL: '/article.pdf', pageURL: page });
+			assert.deepEqual(created, [{ url: 'https://login.proxy.example.edu/login?url=x', active: false }]);
+			assert.deepEqual(removed, [99]);
+		});
+		
+		it('gives up on a loaded page that never shows the tag, and closes the tab', async function () {
+			let { result, removed } = await readWith([{ status: 'complete', url: page }]);
+			assert.isNull(result);
+			assert.deepEqual(removed, [99]);
+		});
+		
+		it('reports the proxy login page, and closes the tab', async function () {
+			let { result, removed } = await readWith([
+				{ status: 'complete', url: 'https://login.proxy.example.edu/login?qurl=x' },
+			]);
+			assert.deepEqual(result, { needsLogin: true });
+			assert.deepEqual(removed, [99]);
 		});
 	});
 	

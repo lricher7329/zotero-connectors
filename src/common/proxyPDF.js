@@ -36,6 +36,13 @@
 Zotero.ProxyPDF = new function () {
 	const DOI_RESOLVER = "https://doi.org/";
 	const REQUEST_TIMEOUT = 30000;
+	
+	// Timings for reading the landing page in a background tab (properties so tests can shorten them)
+	this._tabTimeout = 30000;
+	this._tabPollInterval = 1000;
+	// How long a fully loaded page gets to show the tag before we give up on it. Covers
+	// bot-check interstitials that reload into the real page.
+	this._tabSettleTime = 8000;
 
 	/**
 	 * @param {Object} item - Needs only `DOI` and/or `extra`
@@ -82,13 +89,29 @@ Zotero.ProxyPDF = new function () {
 				if (onNeedsLogin) onNeedsLogin();
 				return { needsLogin: true };
 			}
-			if (xhr.status < 200 || xhr.status >= 400) {
-				Zotero.debug(`ProxyPDF: Landing page returned HTTP ${xhr.status}`);
-				return null;
+			let pdfURL = null;
+			if (xhr.status >= 200 && xhr.status < 400) {
+				pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
 			}
-
-			let pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
 			if (!pdfURL) {
+				// Many publishers answer a scripted request with a bot check (HTTP 403) that
+				// only a real page load gets past, so read the tag from a background tab
+				Zotero.debug(`ProxyPDF: No citation_pdf_url from a direct request (HTTP ${xhr.status}); trying a background tab`);
+				let page = await this._readLandingPageInTab(proxiedLandingURL);
+				if (page && page.needsLogin) {
+					Zotero.debug("ProxyPDF: Proxy session has expired");
+					if (onNeedsLogin) onNeedsLogin();
+					return { needsLogin: true };
+				}
+				if (page && page.pdfURL) {
+					pageURL = page.pageURL;
+					try {
+						pdfURL = new URL(page.pdfURL, pageURL).href;
+					}
+					catch (e) {}
+				}
+			}
+			if (!pdfURL || !/^https?:/.test(pdfURL)) {
 				Zotero.debug("ProxyPDF: Landing page has no citation_pdf_url");
 				return null;
 			}
@@ -104,6 +127,59 @@ Zotero.ProxyPDF = new function () {
 		}
 	};
 
+	/**
+	 * Load the landing page in a background tab, as the user's browser would, and read
+	 * citation_pdf_url from it. The tab is closed afterwards.
+	 *
+	 * @param {String} url - Proxied landing page URL
+	 * @return {Promise<Object|null>} `{ pdfURL, pageURL }`, `{ needsLogin: true }`, or null
+	 */
+	this._readLandingPageInTab = async function (url) {
+		// Safari can't run a script in a tab it opened in the background
+		if (Zotero.isSafari || typeof browser == 'undefined' || !browser.scripting) return null;
+		
+		let tab = await browser.tabs.create({ url, active: false });
+		try {
+			let deadline = Date.now() + this._tabTimeout;
+			let loadedAt = null;
+			while (Date.now() < deadline) {
+				await new Promise(resolve => setTimeout(resolve, this._tabPollInterval));
+				let current = await browser.tabs.get(tab.id);
+				if (current.status != 'complete') {
+					loadedAt = null;
+					continue;
+				}
+				if (this._isLoginPage(current.url)) return { needsLogin: true };
+				
+				let page = null;
+				try {
+					let results = await browser.scripting.executeScript({
+						target: { tabId: tab.id },
+						func: function () {
+							let meta = document.querySelector('meta[name="citation_pdf_url" i]');
+							return { pdfURL: meta ? meta.getAttribute('content') : null, pageURL: location.href };
+						},
+					});
+					page = results && results[0] && results[0].result;
+				}
+				catch (e) {
+					// Page navigated away mid-check (e.g., a bot check redirecting); try again
+				}
+				if (page && page.pdfURL) return page;
+				
+				if (!loadedAt) loadedAt = Date.now();
+				if (Date.now() - loadedAt > this._tabSettleTime) return null;
+			}
+			return null;
+		}
+		finally {
+			try {
+				await browser.tabs.remove(tab.id);
+			}
+			catch (e) {}
+		}
+	};
+	
 	/**
 	 * @return {String|null} A bare DOI from the item's DOI field or an Extra line
 	 */
