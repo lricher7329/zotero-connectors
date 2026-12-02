@@ -399,6 +399,21 @@
 	"preferences_googleDocs_shortcut": {
 		"message": "Add/Edit Citation Shortcut"
 	},
+	"preferences_proxyPDF": {
+		"message": "PDFs Through Your Library Proxy"
+	},
+	"preferences_proxyPDF_description": {
+		"message": "When a page you save, such as a PubMed record, has no PDF, the connector can look up the article's DOI and download the publisher's PDF through your library proxy. It uses your existing proxy sign-in and never sees your password."
+	},
+	"preferences_proxyPDF_enabled": {
+		"message": "Download publisher PDFs through the library proxy"
+	},
+	"preferences_proxyPDF_loginURL": {
+		"message": "Proxy login URL prefix (the article address is added to the end)"
+	},
+	"preferences_proxyPDF_loginURL_invalid": {
+		"message": "The login URL must start with https:// and include a path, such as /login?url="
+	},
 	"preferences_proxySettings": {
 		"message": "Proxy Settings"
 	},

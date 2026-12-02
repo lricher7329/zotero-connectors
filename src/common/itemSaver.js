@@ -273,9 +273,53 @@ ItemSaver.prototype = {
 				}
 			}
 			if (!item.hasPrimaryAttachment) {
-				if (!shouldAttemptToDownloadOAAttachments) continue;
+				// Try the publisher's PDF through the institutional proxy before open-access copies
+				item.hasPrimaryAttachment = await this.saveAttachmentViaProxy(
+					item, attachmentCallback, shouldAttemptToDownloadOAAttachments
+				);
+				if (item.hasPrimaryAttachment || !shouldAttemptToDownloadOAAttachments) continue;
 				await this.saveAttachmentFromResolver(item, attachmentCallback);
 			}
+		}
+	},
+	
+	/**
+	 * Fetch the publisher's PDF through the institutional proxy and attach it to the item
+	 *
+	 * @param {Object} item
+	 * @param {Function} attachmentCallback
+	 * @param {Boolean} willTryResolver - Whether the caller will look for an open-access copy
+	 *     if this fails, in which case the attachment's progress line is left pending for it
+	 * @return {Boolean} True if a PDF was attached. Never throws.
+	 */
+	async saveAttachmentViaProxy(item, attachmentCallback, willTryResolver) {
+		let attachment;
+		try {
+			let result = await Zotero.ProxyPDF.resolve({ DOI: item.DOI, extra: item.extra });
+			if (!result || !result.url) return false;
+			
+			attachment = {
+				id: Zotero.Utilities.randomString(),
+				parentItem: item.id,
+				title: 'Full Text PDF',
+				mimeType: 'application/pdf',
+				url: result.url,
+				referrer: result.referrer,
+				isPrimary: true,
+			};
+			item.attachments.push(attachment);
+			attachmentCallback(attachment, 0);
+			await ItemSaver.fetchAttachmentSafari(attachment);
+			await Zotero.ItemSaver.saveAttachmentToZotero(attachment, this._sessionID);
+			attachmentCallback(attachment, 100);
+			return true;
+		}
+		catch (e) {
+			Zotero.debug(`ItemSaver.saveAttachmentViaProxy: Failed to save proxied PDF: ${e}`);
+			if (attachment && !willTryResolver) {
+				attachmentCallback(attachment, false, e);
+			}
+			return false;
 		}
 	},
 	

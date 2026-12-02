@@ -1,0 +1,20 @@
+# Notice of modification
+
+This repository is a modified version of [Zotero Connector](https://github.com/zotero/zotero-connectors),
+forked on 2026-12-02 from upstream commit `f09d949`. It is not affiliated with or endorsed by
+the Corporation for Digital Scholarship. "Zotero" is a registered trademark of the Corporation
+for Digital Scholarship.
+
+It is licensed under the GNU Affero General Public License, version 3 or later, the same
+licence as the original. See [COPYING](COPYING). The original copyright notices are unchanged.
+
+## Changes
+
+| Date | Change | Files |
+|---|---|---|
+| 2026-12-02 | Fetch a publisher PDF through the institutional proxy when the saved page offers none | `src/common/proxyPDF.js` (new), `src/common/itemSaver.js`, `src/common/messages.js`, `src/common/zotero.js`, `src/common/preferences/preferences.jsx`, `src/messages.json`, `gulpfile.js`, `test/tests/proxyPDFTest.mjs` (new) |
+
+## Before distributing a build
+
+Builds from this repository still carry the Zotero name and icons. They are for the
+owner's own use until the extension is renamed and its icons replaced.

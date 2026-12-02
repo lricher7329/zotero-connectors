@@ -296,6 +296,9 @@ var MESSAGES = {
 		removeAllCachedTranslators: true,
 		clear: false
 	},
+	ProxyPDF: {
+		resolve: true,
+	},
 	Proxies: {
 		loadPrefs: false,
 		validate: true,

@@ -1,0 +1,308 @@
+/*
+	***** BEGIN LICENSE BLOCK *****
+	
+	Copyright © 2026 Lawrence Richer
+	
+	This file is part of a modified version of Zotero Connector. It was added
+	on 2026-12-02 and is not part of Zotero.
+	
+	This program is free software: you can redistribute it and/or modify
+	it under the terms of the GNU Affero General Public License as published by
+	the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+	
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU Affero General Public License for more details.
+
+	You should have received a copy of the GNU Affero General Public License
+	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+	
+	***** END LICENSE BLOCK *****
+*/
+
+import { Tab, background, getExtensionURL } from '../support/utils.mjs';
+
+const LOGIN_URL = 'https://login.proxy.example.edu/login?url=';
+
+// Runs ProxyPDF.resolve() in the background page with prefs set and HTTP stubbed.
+// `responses` maps a URL prefix to { status, responseURL, html }.
+async function resolveWith({ item, prefs = {}, responses = {} }) {
+	return background(async function (item, prefs, responses) {
+		let requested = [];
+		let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
+			if (name in prefs) return prefs[name];
+			return prefStub.wrappedMethod.apply(this, arguments);
+		});
+		let httpStub = sinon.stub(Zotero.HTTP, 'request').callsFake(async function (method, url) {
+			requested.push(url);
+			for (let [prefix, r] of Object.entries(responses)) {
+				if (url.startsWith(prefix)) {
+					if (r.error) throw new Error(r.error);
+					return {
+						status: r.status || 200,
+						responseURL: r.responseURL || url,
+						responseText: r.html || '',
+						response: r.html || '',
+					};
+				}
+			}
+			throw new Error(`Unexpected request to ${url}`);
+		});
+		let notifyStub = sinon.stub(Zotero.ProxyPDF, '_notifyLogin');
+		try {
+			let result = await Zotero.ProxyPDF.resolve(item);
+			return { result, requested, notified: notifyStub.callCount };
+		}
+		finally {
+			prefStub.restore();
+			httpStub.restore();
+			notifyStub.restore();
+		}
+	}, item, prefs, responses);
+}
+
+describe('ProxyPDF', function () {
+	describe('_getDOI', function () {
+		it('reads the DOI field, an Extra line, and strips resolver prefixes', async function () {
+			let results = await background(function () {
+				return [
+					Zotero.ProxyPDF._getDOI({ DOI: '10.2337/diacare.8.5.491' }),
+					Zotero.ProxyPDF._getDOI({ DOI: 'https://doi.org/10.2337/diacare.8.5.491' }),
+					Zotero.ProxyPDF._getDOI({ extra: 'PMID: 4053936\nDOI: 10.2337/diacare.8.5.491' }),
+					Zotero.ProxyPDF._getDOI({ extra: 'PMID: 4053936' }),
+					Zotero.ProxyPDF._getDOI({ DOI: 'not a doi' }),
+					Zotero.ProxyPDF._getDOI({}),
+				];
+			});
+			assert.deepEqual(results, [
+				'10.2337/diacare.8.5.491',
+				'10.2337/diacare.8.5.491',
+				'10.2337/diacare.8.5.491',
+				null,
+				null,
+				null,
+			]);
+		});
+	});
+	
+	describe('_getPDFURLFromHTML', function () {
+		it('reads citation_pdf_url regardless of attribute order or quoting', async function () {
+			let results = await background(function () {
+				let base = 'https://journal.example.org/content/8/5/491';
+				return [
+					Zotero.ProxyPDF._getPDFURLFromHTML(
+						'<head><meta name="citation_title" content="T"><meta name="citation_pdf_url" content="https://journal.example.org/content/8/5/491.full.pdf"></head>', base),
+					Zotero.ProxyPDF._getPDFURLFromHTML(
+						"<meta content='/content/8/5/491.full.pdf' name='citation_pdf_url' />", base),
+					Zotero.ProxyPDF._getPDFURLFromHTML(
+						'<meta name="citation_pdf_url" content="https://journal.example.org/pdf?id=1&amp;download=true">', base),
+					Zotero.ProxyPDF._getPDFURLFromHTML('<meta name="citation_title" content="T">', base),
+					Zotero.ProxyPDF._getPDFURLFromHTML(
+						'<meta name="citation_pdf_url" content="javascript:alert(1)">', base),
+					Zotero.ProxyPDF._getPDFURLFromHTML(null, base),
+				];
+			});
+			assert.deepEqual(results, [
+				'https://journal.example.org/content/8/5/491.full.pdf',
+				'https://journal.example.org/content/8/5/491.full.pdf',
+				'https://journal.example.org/pdf?id=1&download=true',
+				null,
+				null,
+				null,
+			]);
+		});
+	});
+	
+	describe('resolve', function () {
+		const item = { DOI: '10.2337/diacare.8.5.491' };
+		const landing = 'https://journal.example.org/content/8/5/491';
+		const proxiedLanding = LOGIN_URL + encodeURIComponent(landing);
+		const proxiedHost = 'https://journal-example-org.proxy.example.edu';
+		
+		it('returns null without requests when disabled', async function () {
+			let { result, requested } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': false, 'proxyPDF.loginURL': LOGIN_URL },
+			});
+			assert.isNull(result);
+			assert.lengthOf(requested, 0);
+		});
+		
+		it('returns null without requests when the item has no DOI', async function () {
+			let { result, requested } = await resolveWith({
+				item: { extra: 'PMID: 4053936' },
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+			});
+			assert.isNull(result);
+			assert.lengthOf(requested, 0);
+		});
+		
+		it('returns null when no proxy is configured for the publisher', async function () {
+			let { result, requested } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': '' },
+				responses: { 'https://doi.org/': { responseURL: landing } },
+			});
+			assert.isNull(result);
+			assert.deepEqual(requested, ['https://doi.org/10.2337/diacare.8.5.491']);
+		});
+		
+		it('returns the proxied PDF URL from the proxied landing page', async function () {
+			let { result, requested, notified } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: {
+						responseURL: proxiedHost + '/content/8/5/491',
+						html: '<meta name="citation_pdf_url" content="https://journal.example.org/content/8/5/491.full.pdf">',
+					},
+				},
+			});
+			assert.deepEqual(result, {
+				url: LOGIN_URL + encodeURIComponent('https://journal.example.org/content/8/5/491.full.pdf'),
+				referrer: proxiedHost + '/content/8/5/491',
+			});
+			assert.deepEqual(requested, ['https://doi.org/10.2337/diacare.8.5.491', proxiedLanding]);
+			assert.equal(notified, 0);
+		});
+		
+		it('falls back to the DOI URL when the publisher cannot be reached directly', async function () {
+			let proxiedDOI = LOGIN_URL + encodeURIComponent('https://doi.org/10.2337/diacare.8.5.491');
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { error: 'blocked' },
+					[proxiedDOI]: {
+						responseURL: proxiedHost + '/content/8/5/491',
+						html: '<meta name="citation_pdf_url" content="/content/8/5/491.full.pdf">',
+					},
+				},
+			});
+			assert.equal(result.url,
+				LOGIN_URL + encodeURIComponent(proxiedHost + '/content/8/5/491.full.pdf'));
+		});
+		
+		it('reports an expired proxy session and asks the user to sign in', async function () {
+			let { result, notified } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: {
+						responseURL: 'https://login.proxy.example.edu/login?qurl=' + encodeURIComponent(landing),
+						html: '<form action="/login">',
+					},
+				},
+			});
+			assert.deepEqual(result, { needsLogin: true });
+			assert.equal(notified, 1);
+		});
+		
+		it('returns null when the landing page has no citation_pdf_url', async function () {
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: landing },
+					[proxiedLanding]: { responseURL: proxiedHost + '/content/8/5/491', html: '<html></html>' },
+				},
+			});
+			assert.isNull(result);
+		});
+		
+		it('rejects a login URL that is not https', async function () {
+			let { result } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': 'http://login.proxy.example.edu/login?url=' },
+				responses: { 'https://doi.org/': { responseURL: landing } },
+			});
+			assert.isNull(result);
+		});
+	});
+	
+	describe('ItemSaver integration', function () {
+		var tab = new Tab();
+		
+		before(async function () {
+			await tab.init(getExtensionURL('test/data/journalArticle-single.html'));
+		});
+		
+		after(async function () {
+			await tab.close();
+		});
+		
+		// Runs _saveAttachmentsToZotero for an item with no attachments and records the calls
+		async function saveWith(proxyResult, saveFails = false) {
+			return tab.run(async function (proxyResult, saveFails) {
+				let calls = [];
+				let progress = [];
+				sinon.stub(Zotero.Connector, 'getPref').resolves(true);
+				sinon.stub(Zotero.ProxyPDF, 'resolve').callsFake(async (item) => {
+					calls.push(['ProxyPDF.resolve', item.DOI]);
+					return proxyResult;
+				});
+				sinon.stub(Zotero.ItemSaver, 'saveAttachmentToZotero').callsFake(async (attachment) => {
+					calls.push(['saveAttachmentToZotero', attachment.url, attachment.parentItem]);
+					if (saveFails) throw new Error('download failed');
+				});
+				sinon.stub(Zotero.Connector, 'callMethod').callsFake(async (method) => {
+					calls.push(['callMethod', method]);
+					return method == 'hasAttachmentResolvers' ? true : 'Open Access PDF';
+				});
+				try {
+					let itemSaver = new Zotero.ItemSaver({ sessionID: 'test-session' });
+					let item = { id: 'item1', DOI: '10.2337/diacare.8.5.491', attachments: [] };
+					itemSaver._items = [item];
+					await itemSaver._saveAttachmentsToZotero((attachment, status) => {
+						progress.push([attachment.title, status]);
+					});
+					return { calls, progress, attachments: item.attachments.length };
+				}
+				finally {
+					Zotero.Connector.getPref.restore();
+					Zotero.ProxyPDF.resolve.restore();
+					Zotero.ItemSaver.saveAttachmentToZotero.restore();
+					Zotero.Connector.callMethod.restore();
+				}
+			}, proxyResult, saveFails);
+		}
+		
+		it('attaches the proxied PDF and skips the open-access resolver', async function () {
+			let { calls, progress, attachments } = await saveWith({
+				url: 'https://proxy.example.edu/a.pdf',
+				referrer: 'https://proxy.example.edu/a',
+			});
+			assert.deepEqual(calls, [
+				['ProxyPDF.resolve', '10.2337/diacare.8.5.491'],
+				['saveAttachmentToZotero', 'https://proxy.example.edu/a.pdf', 'item1'],
+			]);
+			assert.deepEqual(progress, [['Full Text PDF', 0], ['Full Text PDF', 100]]);
+			assert.equal(attachments, 1);
+		});
+		
+		it('behaves as upstream when the proxy step finds nothing', async function () {
+			let { calls } = await saveWith(null);
+			assert.deepEqual(calls, [
+				['ProxyPDF.resolve', '10.2337/diacare.8.5.491'],
+				['callMethod', 'hasAttachmentResolvers'],
+				['callMethod', 'saveAttachmentFromResolver'],
+			]);
+		});
+		
+		it('falls back to the open-access resolver when the proxied download fails', async function () {
+			let { calls, progress, attachments } = await saveWith({
+				url: 'https://proxy.example.edu/a.pdf',
+				referrer: 'https://proxy.example.edu/a',
+			}, true);
+			assert.deepEqual(calls.map(c => c[1] || c[0]).slice(-2),
+				['hasAttachmentResolvers', 'saveAttachmentFromResolver']);
+			// One progress line, reused by the resolver, ending in success
+			assert.equal(attachments, 1);
+			assert.deepEqual(progress[progress.length - 1], ['Open Access PDF', 100]);
+		});
+	});
+});
