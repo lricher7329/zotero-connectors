@@ -1188,12 +1188,51 @@ Zotero.Connector_Browser = new function() {
 		return true;
 	}
 
+	/**
+	 * A tab that was open when the extension was reloaded or updated keeps the old content
+	 * scripts, which can no longer talk to the extension, so a click on the button would do
+	 * nothing. If the page doesn't answer, reload it and wait for the new scripts.
+	 *
+	 * @returns {Promise<Boolean>} False if the page still doesn't answer
+	 */
+	this._ensurePageResponds = async function (tab) {
+		if (Zotero.isSafari) return true;
+		let ping = async () => {
+			try {
+				return !!(await Promise.race([
+					Zotero.Messaging.sendMessage('ping', null, tab, 0),
+					Zotero.Promise.delay(this.PING_TIMEOUT).then(() => false),
+				]));
+			}
+			catch (e) {
+				return false;
+			}
+		};
+		if (await ping()) return true;
+		Zotero.debug(`Tab ${tab.id} has no working content script; reloading it`);
+		await browser.tabs.reload(tab.id);
+		for (let i = 0; i < 40; i++) {
+			await Zotero.Promise.delay(this.PING_TIMEOUT / 4);
+			let current = await browser.tabs.get(tab.id).catch(() => null);
+			if (!current) return false;
+			// Detection has to finish too, or the save would fall back to a plain webpage
+			if (current.status == 'complete' && this.getTabInfo(tab.id).translators && await ping()) {
+				return true;
+			}
+		}
+		return ping();
+	};
+	this.PING_TIMEOUT = 1000;
+
 	async function _browserAction(tab) {
 		const shouldContinue = await Zotero.HostPermissions.checkChromiumActionPermissions(tab);
 		if (!shouldContinue) {
 			return;
 		}
 		if (!await _ensureScriptsInjected(tab)) {
+			return;
+		}
+		if (!await Zotero.Connector_Browser._ensurePageResponds(tab)) {
 			return;
 		}
 
