@@ -349,7 +349,10 @@ describe('ProxyPDF', function () {
 				},
 				tabPage: { byURL: { [proxiedLanding]: { pdfURL: null, notCovered: true, why: 'x' } } },
 			});
-			assert.deepEqual(result, { url: new URL('/open.pdf', landing).href, referrer: landing, unproxied: true });
+			assert.deepEqual(result, {
+				url: new URL('/open.pdf', landing).href, referrer: landing, unproxied: true,
+				trail: 'journal.example.org via proxy: x; journal.example.org direct: ended at journal.example.org, PDF link found',
+			});
 			assert.equal(notified, 0);
 		});
 
@@ -410,7 +413,7 @@ describe('ProxyPDF', function () {
 					[proxiedLanding]: { pdfURL: null, notCovered: true, why: 'Site not available through the library proxy' },
 				} },
 			});
-			assert.match(result.reason, /^journal\.example\.org: Site not available through the library proxy \[without the proxy/);
+			assert.match(result.reason, /^journal\.example\.org via proxy: Site not available through the library proxy; journal\.example\.org direct: ended at /);
 		});
 
 		it('uses the background tab when the direct request fails outright', async function () {

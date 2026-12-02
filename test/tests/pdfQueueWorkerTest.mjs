@@ -257,7 +257,7 @@ describe('PDFQueueWorker', function () {
 			download: { status: 403 },
 			ticks: 3,
 		});
-		assert.include(outcomes[0], 'Not available through the library proxy and not open access');
+		assert.include(outcomes[0], 'No PDF through the library proxy [], and not open access');
 		assert.notProperty(written, 'proxyPDF.queue.pausedUntil');
 	});
 

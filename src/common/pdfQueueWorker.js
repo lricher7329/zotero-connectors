@@ -177,7 +177,9 @@ Zotero.PDFQueueWorker = new function () {
 			else {
 				problem = `${problem} from ${host}` + (fromTab.problem ? `; from a tab: ${fromTab.problem}` : '');
 				if (result.unproxied) {
-					problem = `Not available through the library proxy and not open access (${problem})`;
+					// The trail goes first: Zotero keeps only the start of a long reason
+					problem = `No PDF through the library proxy [${result.trail || ''}], and not open access `
+						+ `(${problem.slice(0, 60)})`;
 				}
 			}
 		}

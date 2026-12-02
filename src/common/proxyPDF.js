@@ -94,11 +94,18 @@ Zotero.ProxyPDF = new function () {
 			// Elsevier DOIs stop at a forwarding address that leads to either ScienceDirect or
 			// the journal's own site. Libraries usually subscribe through ScienceDirect, so
 			// try the article there first.
+			// What each step found, for the failure reason
+			let trail = [];
+			let note = (label, r) => trail.push(`${label}: ${String((r && r.why) || 'no PDF link').slice(0, 110)}`);
 			let scienceDirectURL = this._getScienceDirectURL(landingURL);
 			if (scienceDirectURL) {
 				let proxiedSDURL = this._toProxy(scienceDirectURL);
-				if (proxiedSDURL && proxiedSDURL != scienceDirectURL) {
+				if (!proxiedSDURL || proxiedSDURL == scienceDirectURL) {
+					trail.push('sciencedirect via proxy: skipped');
+				}
+				else {
 					let sd = await this._findPDFURL(proxiedSDURL);
+					if (!sd.pdfURL) note('sciencedirect via proxy', sd);
 					if (sd.needsLogin) {
 						if (onNeedsLogin) onNeedsLogin();
 						return { needsLogin: true, reason: REASON_LOGIN };
@@ -125,7 +132,6 @@ Zotero.ProxyPDF = new function () {
 				Zotero.debug(`ProxyPDF: Found ${proxiedPDFURL}`);
 				return { url: proxiedPDFURL, referrer: found.pageURL };
 			}
-			let why = found.why;
 			let hostOf = (url) => {
 				try {
 					return new URL(url).host;
@@ -134,7 +140,7 @@ Zotero.ProxyPDF = new function () {
 					return url;
 				}
 			};
-			if (found.notCovered) why = `${hostOf(landingURL)}: ${why}`;
+			note(`${hostOf(landingURL)} via proxy`, found);
 			if (found.notCovered && proxiedLandingURL != landingURL) {
 				// The proxy answered with a page of its own rather than the publisher's, which
 				// is what it does for a site the library hasn't set it up for. Load the page
@@ -142,9 +148,8 @@ Zotero.ProxyPDF = new function () {
 				Zotero.debug(`ProxyPDF: Proxy doesn't cover ${landingURL}; trying it directly`);
 				let open = await this._findPDFURL(landingURL);
 				let finalURL = open.pageURL;
-				if (!finalURL || this._sameHost(finalURL, landingURL)) {
-					why += ` [without the proxy the article stayed at ${hostOf(finalURL || landingURL)}: ${open.why || 'PDF link found'}]`;
-				}
+				trail.push(`${hostOf(landingURL)} direct: ended at ${hostOf(finalURL || '?')}, `
+					+ (open.pdfURL ? 'PDF link found' : String(open.why).slice(0, 80)));
 				if (finalURL && !this._sameHost(finalURL, landingURL)) {
 					// The DOI led to a forwarding address (e.g., linkinghub.elsevier.com) that
 					// the proxy doesn't know, but it may well serve the site behind it
@@ -160,16 +165,17 @@ Zotero.ProxyPDF = new function () {
 							let proxiedPDFURL = this._toProxy(second.pdfURL);
 							if (proxiedPDFURL) return { url: proxiedPDFURL, referrer: second.pageURL };
 						}
-						why = `${hostOf(finalURL)}: ${second.why}`;
+						note(`${hostOf(finalURL)} via proxy`, second);
 					}
 				}
 				// Open-access journals are often not set up in the proxy, and need none
 				if (open.pdfURL) {
 					Zotero.debug(`ProxyPDF: Found ${open.pdfURL} without the proxy`);
-					return { url: open.pdfURL, referrer: open.pageURL, unproxied: true };
+					return { url: open.pdfURL, referrer: open.pageURL, unproxied: true, trail: trail.join('; ') };
 				}
 			}
-			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${why}`);
+			let why = trail.length == 1 ? found.why : trail.join('; ');
+			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${trail.join('; ')}`);
 			return { reason: why };
 		}
 		catch (e) {
@@ -211,8 +217,14 @@ Zotero.ProxyPDF = new function () {
 							target: { tabId: tab.id },
 							func: function () {
 								let meta = document.querySelector('meta[name="citation_pdf_url" i]');
+								let pdfURL = meta ? meta.getAttribute('content') : null;
+								if (!pdfURL) {
+									// ScienceDirect's "View PDF" link
+									let link = document.querySelector('a[href*="/pdfft?"]');
+									if (link) pdfURL = link.href;
+								}
 								return {
-									pdfURL: meta ? meta.getAttribute('content') : null,
+									pdfURL,
 									pageURL: location.href,
 									title: document.title,
 									hasPassword: !!document.querySelector('input[type="password"]'),
