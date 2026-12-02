@@ -39,6 +39,10 @@
 	let pollTimer = null;
 	let message = '';
 	let settingsOpen = false;
+	// The item's collections and tags while the picker is open: see Zotero.PagePanel.filing
+	let filing = null;
+	let filingFor = null;
+	let filingMessage = { text: '', ok: false };
 
 	let getString = (name, sub) => Zotero.getString('pagePanel_' + name, sub);
 
@@ -122,6 +126,12 @@
 		el.open.textContent = getString(canOpenPDF ? 'showInLibrary' : 'openInZotero');
 		if (view.canOpen) el.open.href = 'zotero://select/library/items/' + status.itemKey;
 		el.settings.hidden = !settingsOpen;
+		el.filingToggle.hidden = !(status.inLibrary && status.plugin !== false);
+		// The picker belongs to one item; a different one on screen closes it
+		if (filing && filingFor != status.itemKey) filing = null;
+		el.filing.hidden = !filing;
+		el.filingMessage.textContent = filingMessage.text;
+		el.filingMessage.className = filingMessage.ok ? 'ok' : '';
 		el.autoPDF.checked = !!(panel.settings && panel.settings.autoPDF);
 		el.showCard.checked = !panel.settings || panel.settings.showCard !== false;
 		el.saveAgain.hidden = !view.canSaveAgain;
@@ -186,6 +196,81 @@
 		await refresh(true);
 	}
 
+	function filingError(error) {
+		let known = ['scope_collections', 'scope_tags', 'not_available'];
+		return known.includes(error) ? getString('filing_' + error) : getString('filing_failed', error);
+	}
+
+	function renderFiling() {
+		el.collections.textContent = '';
+		if (!filing.collections.length) el.collections.textContent = getString('noCollections');
+		for (let collection of filing.collections) {
+			let label = document.createElement('label');
+			label.style.paddingLeft = (collection.level * 14) + 'px';
+			label.title = collection.name;
+			let box = document.createElement('input');
+			box.type = 'checkbox';
+			box.value = collection.key;
+			box.checked = collection.member;
+			box.disabled = !filing.canFile;
+			label.append(box, collection.name);
+			el.collections.append(label);
+		}
+		el.tags.textContent = '';
+		for (let tag of filing.tags) {
+			let chip = document.createElement('span');
+			chip.textContent = tag;
+			el.tags.append(chip);
+		}
+		el.addTags.disabled = !filing.canTag;
+		el.apply.disabled = !filing.canFile && !filing.canTag;
+		if (!filing.canFile && !filingMessage.text) {
+			filingMessage = { text: filingError('scope_collections'), ok: false };
+		}
+	}
+
+	async function toggleFiling() {
+		if (filing) {
+			filing = null;
+			render();
+			return;
+		}
+		filingMessage = { text: '', ok: false };
+		let result = await Zotero.PagePanel.filing(panel.status.itemKey);
+		if (!result || result.error) {
+			message = filingError((result && result.error) || 'unknown');
+			render();
+			return;
+		}
+		filing = result;
+		filingFor = panel.status.itemKey;
+		panel.collapsed = false;
+		settingsOpen = false;
+		renderFiling();
+		render();
+	}
+
+	async function applyFiling() {
+		let change = {};
+		if (filing.canFile) {
+			change.collections = Array.from(el.collections.querySelectorAll('input:checked'), box => box.value);
+		}
+		let tags = el.addTags.value.split(',').map(tag => tag.trim()).filter(Boolean);
+		if (tags.length) change.addTags = tags;
+		el.apply.disabled = true;
+		let result = await Zotero.PagePanel.filing(filingFor, change);
+		if (!result || result.error) {
+			filingMessage = { text: filingError((result && result.error) || 'unknown'), ok: false };
+		}
+		else {
+			filing = result;
+			el.addTags.value = '';
+			filingMessage = { text: getString('applied'), ok: true };
+		}
+		renderFiling();
+		render();
+	}
+
 	function setCollapsed(collapsed) {
 		panel.collapsed = collapsed;
 		Zotero.PagePanel.setCollapsed(collapsed);
@@ -201,11 +286,16 @@
 			['saveAgain', 'save-again'], ['publisherProxy', 'publisher-proxy'], ['publisher', 'publisher'],
 			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
 			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
+			['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
+			['tags', 'tags'], ['addTags', 'add-tags'], ['filingMessage', 'filing-message'], ['apply', 'apply'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
 		el.close.title = getString('hideOnSite');
 		el.openPDF.textContent = getString('openPDF');
+		el.filingToggle.textContent = getString('filing');
+		el.addTags.placeholder = getString('addTags');
+		el.apply.textContent = getString('apply');
 		el.gear.title = getString('settings');
 		el.autoPDF.nextElementSibling.textContent = getString('setting_autoPDF');
 		el.showCard.nextElementSibling.textContent = getString('setting_showCard');
@@ -219,6 +309,7 @@
 		el.close.addEventListener('click', () => Zotero.PagePanel.hideSite());
 		el.gear.addEventListener('click', () => {
 			settingsOpen = !settingsOpen;
+			if (settingsOpen) filing = null;
 			panel.collapsed = false;
 			render();
 		});
@@ -235,6 +326,11 @@
 			else if (action == 'getPDF' || action == 'retryPDF') getPDF();
 		});
 		el.saveAgain.addEventListener('click', save);
+		el.filingToggle.addEventListener('click', toggleFiling);
+		el.apply.addEventListener('click', applyFiling);
+		el.addTags.addEventListener('keydown', (event) => {
+			if (event.key == 'Enter') applyFiling();
+		});
 		// Ask Zotero directly, which needs no prompt from the browser and leaves no empty tab.
 		// The links' own zotero:// addresses are the fallback for an older plugin.
 		for (let [link, what, key] of [[el.openPDF, 'pdf', 'pdfKey'], [el.open, 'item', 'itemKey']]) {

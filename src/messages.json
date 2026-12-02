@@ -734,6 +734,33 @@
 	"pagePanel_allSettings": {
 		"message": "All settings…"
 	},
+	"pagePanel_filing": {
+		"message": "Collections and tags…"
+	},
+	"pagePanel_addTags": {
+		"message": "Add tags, separated by commas"
+	},
+	"pagePanel_apply": {
+		"message": "Apply"
+	},
+	"pagePanel_applied": {
+		"message": "Saved."
+	},
+	"pagePanel_noCollections": {
+		"message": "No collections yet."
+	},
+	"pagePanel_filing_scope_collections": {
+		"message": "Turn on the Collections scope in the Zotero MCP plugin settings to change collections."
+	},
+	"pagePanel_filing_scope_tags": {
+		"message": "Turn on the Tags scope in the Zotero MCP plugin settings to add tags."
+	},
+	"pagePanel_filing_not_available": {
+		"message": "Update the Zotero MCP plugin to file from here."
+	},
+	"pagePanel_filing_failed": {
+		"message": "Could not reach Zotero ($1)."
+	},
 	"pagePanel_getPDF": {
 		"message": "Get PDF"
 	},

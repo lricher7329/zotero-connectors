@@ -82,7 +82,7 @@
 	}
 
 	Zotero.Messaging.addMessageListener('pagePanel.resize', function (args) {
-		let height = Math.min(Math.max(parseInt(args && args[0]) || 0, 30), 400);
+		let height = Math.min(Math.max(parseInt(args && args[0]) || 0, 30), 560);
 		if (frame && frame.frame) frame.frame.style.height = height + 'px';
 	});
 	Zotero.Messaging.addMessageListener('pagePanel.remove', function () {

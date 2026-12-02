@@ -318,6 +318,9 @@ var MESSAGES = {
 			background: {minArgs: 1}
 		},
 		hideSite: true,
+		filing: {
+			background: {minArgs: 2}
+		},
 		openInZotero: {
 			background: {minArgs: 2}
 		},

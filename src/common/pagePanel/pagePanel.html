@@ -40,9 +40,19 @@
 				<button id="primary" type="button"></button>
 				<a id="open-pdf" class="primary" hidden></a>
 				<a id="open" hidden></a>
+				<button id="filing-toggle" class="link" type="button" hidden></button>
 				<button id="save-again" class="link" type="button" hidden></button>
 				<button id="publisher-proxy" class="link" type="button" hidden></button>
 				<button id="publisher" class="link" type="button" hidden></button>
+			</div>
+			<div id="filing" hidden>
+				<div id="collections" role="group"></div>
+				<div id="tags"></div>
+				<input id="add-tags" type="text" autocomplete="off">
+				<div id="filing-row">
+					<span id="filing-message" role="status"></span>
+					<button id="apply" type="button"></button>
+				</div>
 			</div>
 			<div id="settings" hidden>
 				<label><input id="setting-autoPDF" type="checkbox"> <span></span></label>

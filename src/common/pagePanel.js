@@ -221,6 +221,41 @@ Zotero.PagePanel = new function () {
 		}
 	};
 
+	/**
+	 * The collections and tags of an item in the library, and optionally a change to them
+	 *
+	 * @param {String} itemKey
+	 * @param {Object} [change] - { collections: [keys], addTags: [names] }; collections is the
+	 *     full set the item should be in afterwards
+	 * @return {Promise<Object>} { collections: [{ key, name, level, member }], tags, canFile,
+	 *     canTag }, or { error } with a reason
+	 */
+	this.filing = async function (itemKey, change) {
+		let data = { itemKey };
+		if (change && Array.isArray(change.collections)) data.collections = change.collections;
+		if (change && Array.isArray(change.addTags)) data.addTags = change.addTags;
+		try {
+			return await Zotero.Connector.callMethod('itemFiling', data);
+		}
+		catch (e) {
+			// The refusal's body names the write scope that is off; it can arrive unparsed
+			let body = e.value;
+			if (typeof body == 'string') {
+				try {
+					body = JSON.parse(body);
+				}
+				catch (parseError) {
+					body = null;
+				}
+			}
+			let scope = body && body.scope;
+			let error = e.status == 403 ? `scope_${scope || 'unknown'}`
+				: e.status == 404 ? 'not_available'
+				: e.status ? `HTTP ${e.status}` : 'zotero_offline';
+			return { error };
+		}
+	};
+
 	this.openPublisher = async function (viaProxy, tab) {
 		return Zotero.ProxyPDF.openPublisherPage(tab, !!viaProxy);
 	};

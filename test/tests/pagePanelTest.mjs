@@ -292,6 +292,23 @@ describe('PagePanel', function () {
 			assert.equal(results[0], false);
 		});
 
+		it('reads and changes an item\'s collections and tags through Zotero', async function () {
+			let { calls } = await run({
+				steps: [
+					['filing', 'ABCD1234'],
+					['filing', 'ABCD1234', { collections: ['COLLHEAD'], addTags: ['rct'] }],
+				],
+			});
+			assert.deepEqual(calls, [
+				['itemFiling', { itemKey: 'ABCD1234' }],
+				['itemFiling', { itemKey: 'ABCD1234', collections: ['COLLHEAD'], addTags: ['rct'] }],
+			]);
+			for (let [failStatus, error] of [[404, 'not_available'], [0, 'zotero_offline'], [403, 'scope_unknown']]) {
+				let { results } = await run({ failStatus, steps: [['filing', 'ABCD1234']] });
+				assert.deepEqual(results[0], { error });
+			}
+		});
+
 		it('can be hidden for a site', async function () {
 			let { calls, prefs } = await run({ steps: [['hideSite', TAB], ['hideSite', TAB]] });
 			assert.deepEqual(prefs['panel.hiddenSites'], ['www.nejm.org']);
@@ -406,6 +423,60 @@ describe('PagePanel', function () {
 				};
 			});
 			assert.deepEqual(settings, { shown: true, autoPDF: false, showCard: true });
+		});
+
+		it('files a held paper into collections and adds tags', async function () {
+			await background(function () {
+				let state = {
+					collections: [
+						{ key: 'COLLHEAD', name: 'Headache', level: 0, member: false },
+						{ key: 'COLLCLUS', name: 'Cluster', level: 1, member: true },
+					],
+					tags: ['autonomic'], canFile: true, canTag: true,
+				};
+				sinon.stub(Zotero.PagePanel, 'filing').callsFake(async (itemKey, change) => {
+					if (change) {
+						state.collections.forEach(c => { c.member = change.collections.includes(c.key); });
+						state.tags = state.tags.concat(change.addTags || []);
+						state.lastChange = change;
+					}
+					return JSON.parse(JSON.stringify(state));
+				});
+			});
+			try {
+				await show(Object.assign({}, STATUS, HELD));
+				let wait = () => new Promise(resolve => setTimeout(resolve, 150));
+				let read = function () {
+					let node = document.getElementById('filing');
+					return {
+						shown: !node.hidden && node.getClientRects().length > 0,
+						rows: Array.from(document.querySelectorAll('#collections label'),
+							label => [label.textContent, label.querySelector('input').checked, label.style.paddingLeft]),
+						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.textContent),
+						message: document.getElementById('filing-message').textContent,
+					};
+				};
+				await tab.runInPage(() => document.getElementById('filing-toggle').click());
+				await tab.runInPage(wait);
+				let picker = await tab.runInPage(read);
+				assert.isTrue(picker.shown);
+				assert.deepEqual(picker.rows, [['Headache', false, '0px'], ['Cluster', true, '14px']]);
+				assert.deepEqual(picker.tags, ['autonomic']);
+
+				await tab.runInPage(function () {
+					document.querySelector('#collections input[value="COLLHEAD"]').click();
+					document.getElementById('add-tags').value = 'rct, diabetes ';
+					document.getElementById('apply').click();
+				});
+				await tab.runInPage(wait);
+				picker = await tab.runInPage(read);
+				assert.deepEqual(picker.rows.map(row => row[1]), [true, true]);
+				assert.deepEqual(picker.tags, ['autonomic', 'rct', 'diabetes']);
+				assert.equal(picker.message, 'Saved.');
+			}
+			finally {
+				await background(() => Zotero.PagePanel.filing.restore());
+			}
 		});
 
 		it('says when Zotero is closed', async function () {
