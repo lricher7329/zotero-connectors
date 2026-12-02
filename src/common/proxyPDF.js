@@ -36,7 +36,8 @@
 Zotero.ProxyPDF = new function () {
 	const DOI_RESOLVER = "https://doi.org/";
 	const REQUEST_TIMEOUT = 30000;
-	
+	const REASON_LOGIN = "Library proxy sign-in needed";
+
 	// Timings for reading the landing page in a background tab (properties so tests can shorten them)
 	this._tabTimeout = 30000;
 	this._tabPollInterval = 1000;
@@ -47,14 +48,27 @@ Zotero.ProxyPDF = new function () {
 	/**
 	 * @param {Object} item - Needs only `DOI` and/or `extra`
 	 * @param {Object} [tab] - Tab the save was started from, for the sign-in notification
-	 * @return {Promise<Object|null>} `{ url, referrer }` for a PDF reachable through the proxy,
-	 *     `{ needsLogin: true }` if the proxy session has expired, or null if the feature is off
-	 *     or no PDF could be found
+	 * @return {Promise<Object|null>} `{ url, referrer }` for a PDF reachable through the proxy;
+	 *     `{ reason }` if none could be found, with `needsLogin: true` when the proxy session has
+	 *     expired; or null if there was nothing to try (feature off, no DOI, no proxy configured)
 	 */
 	this.resolve = function (item, tab) {
 		return this._resolve(item, () => this._notifyLogin(tab));
 	};
-	
+
+	/**
+	 * Whether a lookup is worth starting: the feature is on, the item has a DOI, and a proxy
+	 * is configured. Lets the caller show progress only when something will happen.
+	 *
+	 * @param {Object} item - Needs only `DOI` and/or `extra`
+	 * @return {Boolean}
+	 */
+	this.canResolve = function (item) {
+		if (!Zotero.Prefs.get('proxyPDF.enabled') || !this._getDOI(item)) return false;
+		return !!this._getLoginURL()
+			|| !!(Zotero.Proxies.transparent && Zotero.Proxies.proxies && Zotero.Proxies.proxies.length);
+	};
+
 	/**
 	 * @param {Object} item
 	 * @param {Function} [onNeedsLogin] - Called when the proxy session has expired. Background
@@ -87,7 +101,7 @@ Zotero.ProxyPDF = new function () {
 			if (this._isLoginPage(pageURL)) {
 				Zotero.debug("ProxyPDF: Proxy session has expired");
 				if (onNeedsLogin) onNeedsLogin();
-				return { needsLogin: true };
+				return { needsLogin: true, reason: REASON_LOGIN };
 			}
 			let pdfURL = null;
 			if (xhr.status >= 200 && xhr.status < 400) {
@@ -101,7 +115,7 @@ Zotero.ProxyPDF = new function () {
 				if (page && page.needsLogin) {
 					Zotero.debug("ProxyPDF: Proxy session has expired");
 					if (onNeedsLogin) onNeedsLogin();
-					return { needsLogin: true };
+					return { needsLogin: true, reason: REASON_LOGIN };
 				}
 				if (page && page.pdfURL) {
 					pageURL = page.pageURL;
@@ -112,8 +126,8 @@ Zotero.ProxyPDF = new function () {
 				}
 			}
 			if (!pdfURL || !/^https?:/.test(pdfURL)) {
-				Zotero.debug("ProxyPDF: Landing page has no citation_pdf_url");
-				return null;
+				Zotero.debug(`ProxyPDF: No citation_pdf_url on ${pageURL}`);
+				return { reason: "No PDF link found on the publisher's page" };
 			}
 			let proxiedPDFURL = this._toProxy(pdfURL);
 			if (!proxiedPDFURL) return null;
@@ -123,7 +137,7 @@ Zotero.ProxyPDF = new function () {
 		catch (e) {
 			// Never let a failure here break the save -- the caller falls back to other resolvers
 			Zotero.debug(`ProxyPDF: Failed to resolve PDF: ${e}`);
-			return null;
+			return { reason: `Could not reach the publisher's page (${e.message || e})` };
 		}
 	};
 
@@ -137,7 +151,7 @@ Zotero.ProxyPDF = new function () {
 	this._readLandingPageInTab = async function (url) {
 		// Safari can't run a script in a tab it opened in the background
 		if (Zotero.isSafari || typeof browser == 'undefined' || !browser.scripting) return null;
-		
+
 		let tab = await browser.tabs.create({ url, active: false });
 		try {
 			let deadline = Date.now() + this._tabTimeout;
@@ -150,7 +164,7 @@ Zotero.ProxyPDF = new function () {
 					continue;
 				}
 				if (this._isLoginPage(current.url)) return { needsLogin: true };
-				
+
 				let page = null;
 				try {
 					let results = await browser.scripting.executeScript({
@@ -166,7 +180,7 @@ Zotero.ProxyPDF = new function () {
 					// Page navigated away mid-check (e.g., a bot check redirecting); try again
 				}
 				if (page && page.pdfURL) return page;
-				
+
 				if (!loadedAt) loadedAt = Date.now();
 				if (Date.now() - loadedAt > this._tabSettleTime) return null;
 			}
@@ -179,7 +193,7 @@ Zotero.ProxyPDF = new function () {
 			catch (e) {}
 		}
 	};
-	
+
 	/**
 	 * @return {String|null} A bare DOI from the item's DOI field or an Extra line
 	 */
@@ -224,7 +238,7 @@ Zotero.ProxyPDF = new function () {
 		// Already proxied
 		if (Zotero.Proxies.proxyToProper(url, true)) return url;
 		let loginURL = this._getLoginURL();
-		if (loginURL && this._sameHost(url, loginURL)) return url;
+		if (loginURL && this._isProxyHost(url, loginURL)) return url;
 
 		// A proxy the connector already associates with this host
 		let proxied = Zotero.Proxies.transparent && Zotero.Proxies.properToProxy(url, true);
@@ -242,6 +256,23 @@ Zotero.ProxyPDF = new function () {
 	this._getLoginURL = function () {
 		let loginURL = (Zotero.Prefs.get('proxyPDF.loginURL') || '').trim();
 		return /^https:\/\/[^/]+\/\S*$/.test(loginURL) ? loginURL : '';
+	};
+
+	/**
+	 * True if the URL is on the proxy itself: its login host, or a rewritten publisher host
+	 * under it (journal-example-org.login.proxy.example.edu or .proxy.example.edu)
+	 */
+	this._isProxyHost = function (url, loginURL) {
+		try {
+			let host = new URL(url).host;
+			let loginHost = new URL(loginURL).host;
+			return host == loginHost
+				|| host.endsWith('.' + loginHost)
+				|| host.endsWith('.' + loginHost.replace(/^login\./, ''));
+		}
+		catch (e) {
+			return false;
+		}
 	};
 
 	this._sameHost = function (url1, url2) {

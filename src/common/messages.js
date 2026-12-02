@@ -297,6 +297,7 @@ var MESSAGES = {
 		clear: false
 	},
 	ProxyPDF: {
+		canResolve: true,
 		resolve: true,
 	},
 	Proxies: {

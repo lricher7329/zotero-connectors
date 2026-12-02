@@ -295,20 +295,26 @@ ItemSaver.prototype = {
 	async saveAttachmentViaProxy(item, attachmentCallback, willTryResolver) {
 		let attachment;
 		try {
-			let result = await Zotero.ProxyPDF.resolve({ DOI: item.DOI, extra: item.extra });
-			if (!result || !result.url) return false;
+			let identifiers = { DOI: item.DOI, extra: item.extra };
+			if (!(await Zotero.ProxyPDF.canResolve(identifiers))) return false;
 			
+			// Show the line straight away: finding the PDF can take a while
 			attachment = {
 				id: Zotero.Utilities.randomString(),
 				parentItem: item.id,
 				title: 'Full Text PDF',
 				mimeType: 'application/pdf',
-				url: result.url,
-				referrer: result.referrer,
 				isPrimary: true,
 			};
 			item.attachments.push(attachment);
 			attachmentCallback(attachment, 0);
+			
+			let result = await Zotero.ProxyPDF.resolve(identifiers);
+			if (!result || !result.url) {
+				throw new Error((result && result.reason) || "No PDF found through the library proxy");
+			}
+			attachment.url = result.url;
+			attachment.referrer = result.referrer;
 			await ItemSaver.fetchAttachmentSafari(attachment);
 			await Zotero.ItemSaver.saveAttachmentToZotero(attachment, this._sessionID);
 			attachmentCallback(attachment, 100);
@@ -316,8 +322,12 @@ ItemSaver.prototype = {
 		}
 		catch (e) {
 			Zotero.debug(`ItemSaver.saveAttachmentViaProxy: Failed to save proxied PDF: ${e}`);
-			if (attachment && !willTryResolver) {
-				attachmentCallback(attachment, false, e);
+			if (attachment) {
+				// Kept so the reason is shown if the open-access lookup finds nothing either
+				attachment.proxyFailure = e.message || String(e);
+				if (!willTryResolver) {
+					attachmentCallback(attachment, false, attachment.proxyFailure);
+				}
 			}
 			return false;
 		}
@@ -335,7 +345,8 @@ ItemSaver.prototype = {
 			}
 			if (!item.hasAttachmentResolvers) {
 				if (attachment) {
-					attachmentCallback(attachment, false, "PDF fetch failed and no resolvers found");
+					attachmentCallback(attachment, false,
+						attachment.proxyFailure || "PDF fetch failed and no resolvers found");
 				}
 				return;
 			}
@@ -366,7 +377,7 @@ ItemSaver.prototype = {
 			attachmentCallback(attachment, 100);
 		} catch (e) {
 			if (attachment) {
-				attachmentCallback(attachment, false, e);
+				attachmentCallback(attachment, false, attachment.proxyFailure || e);
 				Zotero.logError(e);
 			}
 		}

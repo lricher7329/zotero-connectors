@@ -1,16 +1,16 @@
 /*
 	***** BEGIN LICENSE BLOCK *****
-	
+
 	Copyright © 2026 Lawrence Richer
-	
+
 	This file is part of a modified version of Zotero Connector. It was added
 	on 2026-12-02 and is not part of Zotero.
-	
+
 	This program is free software: you can redistribute it and/or modify
 	it under the terms of the GNU Affero General Public License as published by
 	the Free Software Foundation, either version 3 of the License, or
 	(at your option) any later version.
-	
+
 	This program is distributed in the hope that it will be useful,
 	but WITHOUT ANY WARRANTY; without even the implied warranty of
 	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
@@ -18,7 +18,7 @@
 
 	You should have received a copy of the GNU Affero General Public License
 	along with this program.  If not, see <http://www.gnu.org/licenses/>.
-	
+
 	***** END LICENSE BLOCK *****
 */
 
@@ -56,7 +56,7 @@ async function run(s = {}) {
 		let queue = (s.queue || []).slice();
 		let worker = Zotero.PDFQueueWorker;
 		worker._consecutiveBlocks = 0;
-		
+
 		let stubs = [
 			sinon.stub(Zotero.Prefs, 'get').callsFake(name => prefs[name]),
 			sinon.stub(Zotero.Prefs, 'set').callsFake((name, value) => {
@@ -114,7 +114,7 @@ describe('PDFQueueWorker', function () {
 			assert.lengthOf(calls, 0);
 		}
 	});
-	
+
 	it('does not ask for work while paused, too soon after the last run, or over the daily cap', async function () {
 		let today = new Date().toISOString().slice(0, 10);
 		let cases = [
@@ -128,7 +128,7 @@ describe('PDFQueueWorker', function () {
 			assert.lengthOf(calls, 0);
 		}
 	});
-	
+
 	it("starts a new day's count from zero", async function () {
 		let { outcomes, written } = await run({
 			prefs: { 'proxyPDF.queue.day': '2020-01-01', 'proxyPDF.queue.dayCount': 50 },
@@ -138,25 +138,25 @@ describe('PDFQueueWorker', function () {
 		assert.deepEqual(outcomes, ['attached PDF to ABCD1234']);
 		assert.equal(written['proxyPDF.queue.dayCount'], 1);
 	});
-	
+
 	it('does not ask for work when Zotero is not running', async function () {
 		let { outcomes, calls } = await run({ offline: true, queue: [ENTRY] });
 		assert.deepEqual(outcomes, ['zotero offline']);
 		assert.lengthOf(calls, 0);
 	});
-	
+
 	it('keeps checking, without pausing, when Zotero has no queue (plugin not installed)', async function () {
 		let { outcomes, written } = await run({ nextStatus: 404 });
 		assert.deepEqual(outcomes, ['queue not available in Zotero']);
 		assert.deepEqual(written, {});
 	});
-	
+
 	it('leaves the limits untouched when the queue is empty', async function () {
 		let { outcomes, written } = await run({ queue: [] });
 		assert.deepEqual(outcomes, ['queue empty']);
 		assert.deepEqual(written, {});
 	});
-	
+
 	it('downloads the PDF and posts it to Zotero', async function () {
 		let { outcomes, calls, written } = await run({ queue: [ENTRY], resolve: FOUND });
 		assert.deepEqual(outcomes, ['attached PDF to ABCD1234']);
@@ -167,12 +167,12 @@ describe('PDFQueueWorker', function () {
 		assert.equal(written['proxyPDF.queue.dayCount'], 1);
 		assert.isAbove(written['proxyPDF.queue.lastRun'], 0);
 	});
-	
+
 	it('processes one entry per tick', async function () {
 		let { calls } = await run({ queue: [ENTRY, { ...ENTRY, itemKey: 'EFGH5678' }], resolve: FOUND });
 		assert.lengthOf(calls.filter(c => c[0] == 'pdfQueue/attach'), 1);
 	});
-	
+
 	it('reports a missing PDF link as a failed attempt', async function () {
 		let { outcomes, calls } = await run({ queue: [ENTRY], resolve: null });
 		assert.deepEqual(outcomes, ['no PDF found for ABCD1234']);
@@ -181,9 +181,12 @@ describe('PDFQueueWorker', function () {
 			reason: 'No PDF found on the publisher page',
 		}]);
 	});
-	
+
 	it('pauses on an expired sign-in without using up an attempt', async function () {
-		let { outcomes, calls, written } = await run({ queue: [ENTRY], resolve: { needsLogin: true } });
+		let { outcomes, calls, written } = await run({
+			queue: [ENTRY],
+			resolve: { needsLogin: true, reason: 'Library proxy sign-in needed' },
+		});
 		assert.deepEqual(outcomes, ['sign-in needed for ABCD1234']);
 		assert.deepEqual(calls[1], ['pdfQueue/fail', {
 			itemKey: 'ABCD1234',
@@ -192,7 +195,7 @@ describe('PDFQueueWorker', function () {
 		}]);
 		assert.isAbove(written['proxyPDF.queue.pausedUntil'], Date.now() + 25 * 60e3);
 	});
-	
+
 	it('refuses a download that is not a PDF', async function () {
 		let { outcomes, calls } = await run({
 			queue: [ENTRY],
@@ -203,7 +206,7 @@ describe('PDFQueueWorker', function () {
 		assert.lengthOf(calls.filter(c => c[0] == 'pdfQueue/attach'), 0);
 		assert.equal(calls[1][1].reason, 'Publisher did not return a PDF');
 	});
-	
+
 	it('stops for the day after three refusals in a row', async function () {
 		let entries = ['AAAA0001', 'AAAA0002', 'AAAA0003'].map(itemKey => ({ ...ENTRY, itemKey }));
 		let { outcomes, written } = await run({
@@ -216,7 +219,7 @@ describe('PDFQueueWorker', function () {
 		assert.equal(outcomes[3], 'paused');
 		assert.isAbove(written['proxyPDF.queue.pausedUntil'], Date.now() + 11 * 3600e3);
 	});
-	
+
 	it('does not pause after a single refusal', async function () {
 		let { written } = await run({ queue: [ENTRY], resolve: FOUND, download: { status: 403 } });
 		assert.notProperty(written, 'proxyPDF.queue.pausedUntil');
