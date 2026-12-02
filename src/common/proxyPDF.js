@@ -91,6 +91,28 @@ Zotero.ProxyPDF = new function () {
 				return null;
 			}
 
+			// Elsevier DOIs stop at a forwarding address that leads to either ScienceDirect or
+			// the journal's own site. Libraries usually subscribe through ScienceDirect, so
+			// try the article there first.
+			let scienceDirectURL = this._getScienceDirectURL(landingURL);
+			if (scienceDirectURL) {
+				let proxiedSDURL = this._toProxy(scienceDirectURL);
+				if (proxiedSDURL && proxiedSDURL != scienceDirectURL) {
+					let sd = await this._findPDFURL(proxiedSDURL);
+					if (sd.needsLogin) {
+						if (onNeedsLogin) onNeedsLogin();
+						return { needsLogin: true, reason: REASON_LOGIN };
+					}
+					if (sd.pdfURL) {
+						let proxiedPDFURL = this._toProxy(sd.pdfURL);
+						if (proxiedPDFURL) {
+							Zotero.debug(`ProxyPDF: Found ${proxiedPDFURL} on ScienceDirect`);
+							return { url: proxiedPDFURL, referrer: sd.pageURL };
+						}
+					}
+				}
+			}
+
 			let found = await this._findPDFURL(proxiedLandingURL);
 			if (found.needsLogin) {
 				Zotero.debug("ProxyPDF: Proxy session has expired");
@@ -144,7 +166,7 @@ Zotero.ProxyPDF = new function () {
 				// Open-access journals are often not set up in the proxy, and need none
 				if (open.pdfURL) {
 					Zotero.debug(`ProxyPDF: Found ${open.pdfURL} without the proxy`);
-					return { url: open.pdfURL, referrer: open.pageURL };
+					return { url: open.pdfURL, referrer: open.pageURL, unproxied: true };
 				}
 			}
 			Zotero.debug(`ProxyPDF: No citation_pdf_url for ${doi}: ${why}`);
@@ -244,6 +266,16 @@ Zotero.ProxyPDF = new function () {
 			}
 			catch (e) {}
 		}
+	};
+
+	/**
+	 * @return {String|null} The ScienceDirect page for an Elsevier forwarding address
+	 *     (https://linkinghub.elsevier.com/retrieve/pii/S0022347611013321), or null
+	 */
+	this._getScienceDirectURL = function (url) {
+		let m = /^https?:\/\/linkinghub\.elsevier\.com\/retrieve\/pii\/([A-Z0-9()-]+)/i.exec(url || '');
+		if (!m) return null;
+		return 'https://www.sciencedirect.com/science/article/pii/' + m[1].replace(/[()-]/g, '');
 	};
 
 	/**

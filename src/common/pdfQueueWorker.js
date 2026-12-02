@@ -161,7 +161,9 @@ Zotero.PDFQueueWorker = new function () {
 		});
 		let pdf = xhr.response;
 		let problem = this._getDownloadProblem(xhr);
-		let refused = xhr.status == 403 || xhr.status == 429;
+		// A refusal only suggests we're being blocked when it comes through the proxy.
+		// Without the proxy it is just a paywall.
+		let refused = (xhr.status == 403 || xhr.status == 429) && !result.unproxied;
 		if (problem) {
 			// A request from the background script may lack the cookies the page has, and
 			// some publishers only hand over the PDF after a script check. Ask again from a
@@ -174,6 +176,9 @@ Zotero.PDFQueueWorker = new function () {
 			}
 			else {
 				problem = `${problem} from ${host}` + (fromTab.problem ? `; from a tab: ${fromTab.problem}` : '');
+				if (result.unproxied) {
+					problem = `Not available through the library proxy and not open access (${problem})`;
+				}
 			}
 		}
 		if (problem) {

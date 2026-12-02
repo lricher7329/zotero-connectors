@@ -349,7 +349,7 @@ describe('ProxyPDF', function () {
 				},
 				tabPage: { byURL: { [proxiedLanding]: { pdfURL: null, notCovered: true, why: 'x' } } },
 			});
-			assert.deepEqual(result, { url: new URL('/open.pdf', landing).href, referrer: landing });
+			assert.deepEqual(result, { url: new URL('/open.pdf', landing).href, referrer: landing, unproxied: true });
 			assert.equal(notified, 0);
 		});
 
@@ -372,6 +372,29 @@ describe('ProxyPDF', function () {
 				} },
 			});
 			assert.deepEqual(result, { url: proxiedHost + '/article/S1.pdf', referrer: proxiedHost + '/article/S1' });
+		});
+
+		it('tries ScienceDirect first for an Elsevier forwarding address', async function () {
+			let forwarding = 'https://linkinghub.elsevier.com/retrieve/pii/S0022-3476(11)01332-1';
+			let sd = 'https://www.sciencedirect.com/science/article/pii/S0022347611013321';
+			let proxiedSD = LOGIN_URL + encodeURIComponent(sd);
+			let sdHost = 'https://www-sciencedirect-com.proxy.example.edu';
+			let { result, requested } = await resolveWith({
+				item,
+				prefs: { 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL },
+				responses: {
+					'https://doi.org/': { responseURL: forwarding },
+					[proxiedSD]: {
+						responseURL: sdHost + '/science/article/pii/S0022347611013321',
+						html: '<meta name="citation_pdf_url" content="' + sdHost + '/pdfft/main.pdf">',
+					},
+				},
+			});
+			assert.deepEqual(result, {
+				url: sdHost + '/pdfft/main.pdf',
+				referrer: sdHost + '/science/article/pii/S0022347611013321',
+			});
+			assert.notInclude(requested, LOGIN_URL + encodeURIComponent(forwarding));
 		});
 
 		it("gives the proxy's reason when the site isn't covered and has no open PDF", async function () {

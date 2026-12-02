@@ -249,6 +249,18 @@ describe('PDFQueueWorker', function () {
 		assert.isAbove(written['proxyPDF.queue.pausedUntil'], Date.now() + 11 * 3600e3);
 	});
 
+	it('does not count a paywall met without the proxy as a refusal', async function () {
+		let entries = ['AAAA0001', 'AAAA0002', 'AAAA0003'].map(itemKey => ({ ...ENTRY, itemKey }));
+		let { outcomes, written } = await run({
+			queue: entries,
+			resolve: { ...FOUND, unproxied: true },
+			download: { status: 403 },
+			ticks: 3,
+		});
+		assert.include(outcomes[0], 'Not available through the library proxy and not open access');
+		assert.notProperty(written, 'proxyPDF.queue.pausedUntil');
+	});
+
 	it('does not pause after a single refusal', async function () {
 		let { written } = await run({ queue: [ENTRY], resolve: FOUND, download: { status: 403 } });
 		assert.notProperty(written, 'proxyPDF.queue.pausedUntil');
