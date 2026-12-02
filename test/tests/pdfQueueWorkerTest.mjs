@@ -81,6 +81,11 @@ async function run(s = {}) {
 				return { status: 'queued' };
 			}),
 			sinon.stub(Zotero.ProxyPDF, '_resolve').callsFake(async () => s.resolve || null),
+			sinon.stub(worker, '_downloadInTab').callsFake(async () => {
+				calls.push(['tab']);
+				if (s.tabBody) return { pdf: new TextEncoder().encode(s.tabBody).buffer };
+				return { problem: s.tabProblem || '' };
+			}),
 			sinon.stub(Zotero.HTTP, 'request').callsFake(async () => {
 				let download = s.download || { status: 200, body: '%PDF-1.7 test' };
 				return {
@@ -202,9 +207,33 @@ describe('PDFQueueWorker', function () {
 			resolve: FOUND,
 			download: { status: 200, body: '<html>Please sign in</html>' },
 		});
-		assert.deepEqual(outcomes, ['download failed for ABCD1234: Publisher did not return a PDF']);
+		assert.deepEqual(outcomes, ['download failed for ABCD1234: Publisher did not return a PDF from proxy.example.edu']);
 		assert.lengthOf(calls.filter(c => c[0] == 'pdfQueue/attach'), 0);
-		assert.equal(calls[1][1].reason, 'Publisher did not return a PDF');
+		assert.equal(calls.find(c => c[0] == 'pdfQueue/fail')[1].reason,
+			'Publisher did not return a PDF from proxy.example.edu');
+	});
+
+	it('downloads from a background tab when the direct request is refused', async function () {
+		let { outcomes, calls, written } = await run({
+			queue: [ENTRY],
+			resolve: FOUND,
+			download: { status: 403 },
+			tabBody: '%PDF-1.7 from tab',
+		});
+		assert.deepEqual(outcomes, ['attached PDF to ABCD1234']);
+		assert.equal(calls.find(c => c[0] == 'pdfQueue/attach')[2], 17);
+		assert.notProperty(written, 'proxyPDF.queue.pausedUntil');
+	});
+
+	it("gives both reasons when the tab can't get the PDF either", async function () {
+		let { outcomes } = await run({
+			queue: [ENTRY],
+			resolve: FOUND,
+			download: { status: 403 },
+			tabProblem: 'Attachment download failed with HTTP status 403',
+		});
+		assert.deepEqual(outcomes, ['download failed for ABCD1234: HTTP 403 from proxy.example.edu; '
+			+ 'from a tab: Attachment download failed with HTTP status 403']);
 	});
 
 	it('stops for the day after three refusals in a row', async function () {
@@ -215,7 +244,7 @@ describe('PDFQueueWorker', function () {
 			download: { status: 403 },
 			ticks: 4,
 		});
-		assert.deepEqual(outcomes.slice(0, 3), entries.map(e => `download failed for ${e.itemKey}: HTTP 403`));
+		assert.deepEqual(outcomes.slice(0, 3), entries.map(e => `download failed for ${e.itemKey}: HTTP 403 from proxy.example.edu`));
 		assert.equal(outcomes[3], 'paused');
 		assert.isAbove(written['proxyPDF.queue.pausedUntil'], Date.now() + 11 * 3600e3);
 	});

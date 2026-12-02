@@ -148,15 +148,36 @@ Zotero.PDFQueueWorker = new function () {
 			return `no PDF found for ${entry.itemKey}`;
 		}
 
+		let host = '';
+		try {
+			host = new URL(result.url).host;
+		}
+		catch (e) {}
 		let xhr = await Zotero.HTTP.request("GET", result.url, {
 			responseType: "arraybuffer",
 			timeout: DOWNLOAD_TIMEOUT,
 			successCodes: false,
 			referrer: result.referrer,
 		});
+		let pdf = xhr.response;
 		let problem = this._getDownloadProblem(xhr);
+		let refused = xhr.status == 403 || xhr.status == 429;
 		if (problem) {
-			if (xhr.status == 403 || xhr.status == 429) {
+			// A request from the background script may lack the cookies the page has, and
+			// some publishers only hand over the PDF after a script check. Ask again from a
+			// tab on the article's page, the way a save from that page does.
+			Zotero.debug(`PDFQueueWorker: Direct download failed (${problem}); trying from a background tab`);
+			let fromTab = await this._downloadInTab(result);
+			if (fromTab.pdf) {
+				pdf = fromTab.pdf;
+				problem = null;
+			}
+			else {
+				problem = `${problem} from ${host}` + (fromTab.problem ? `; from a tab: ${fromTab.problem}` : '');
+			}
+		}
+		if (problem) {
+			if (refused) {
 				this._consecutiveBlocks++;
 				if (this._consecutiveBlocks >= MAX_CONSECUTIVE_BLOCKS) {
 					this._consecutiveBlocks = 0;
@@ -175,8 +196,55 @@ Zotero.PDFQueueWorker = new function () {
 				"X-Metadata": JSON.stringify({ itemKey: entry.itemKey, url: result.url }),
 			},
 			timeout: DOWNLOAD_TIMEOUT,
-		}, xhr.response);
+		}, pdf);
 		return `attached PDF to ${entry.itemKey}`;
+	};
+
+	this._tabLoadTimeout = 30000;
+
+	/**
+	 * Download the PDF with the connector's own attachment code, from a background tab opened
+	 * on the page the link was found on. That code sends the cookies a background request
+	 * misses and, for the publishers upstream lists, loads the PDF in a hidden frame to get
+	 * past a script check. It never opens a visible window here.
+	 *
+	 * @return {Promise<Object>} { pdf: ArrayBuffer } or { problem: String }
+	 */
+	this._downloadInTab = async function (result) {
+		if (typeof browser == 'undefined' || !browser.scripting || !result.referrer) {
+			return { problem: 'not possible in this browser' };
+		}
+		let tab = await browser.tabs.create({ url: result.referrer, active: false });
+		try {
+			let deadline = Date.now() + this._tabLoadTimeout;
+			while (Date.now() < deadline) {
+				await new Promise(resolve => setTimeout(resolve, 1000));
+				tab = await browser.tabs.get(tab.id);
+				if (tab.status == 'complete') break;
+			}
+			let attachment = { url: result.url, referrer: result.referrer, mimeType: 'application/pdf' };
+			let buffer;
+			try {
+				buffer = await Zotero.ItemSaver._fetchAttachment(attachment, tab, false);
+			}
+			catch (e) {
+				const BYPASS_TYPE = Zotero.BotBypass.BYPASS_TYPE;
+				if (Zotero.BotBypass.canBotBypass(result.url) != BYPASS_TYPE.FRAME_OR_WINDOW) throw e;
+				attachment.url = await Zotero.BotBypass.passJSDetectionViaHiddenIframe(result.url, tab);
+				buffer = await Zotero.ItemSaver._fetchAttachment(attachment, tab, false);
+			}
+			let problem = this._getDownloadProblem({ status: 200, response: buffer });
+			return problem ? { problem } : { pdf: buffer };
+		}
+		catch (e) {
+			return { problem: (e && e.message) || String(e) };
+		}
+		finally {
+			try {
+				await browser.tabs.remove(tab.id);
+			}
+			catch (e) {}
+		}
 	};
 
 	/**
