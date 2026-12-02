@@ -278,6 +278,14 @@ Zotero.PDFQueueWorker = new function () {
 		try {
 			return await Zotero.BrowserAttachmentMonitor.waitForAttachment(monitorTab.id, url, this._monitorTimeout);
 		}
+		catch (e) {
+			let ended = '';
+			try {
+				ended = new URL((await browser.tabs.get(monitorTab.id)).url).host;
+			}
+			catch (e2) {}
+			throw new Error(`publisher's check not passed in a background tab (${e.message}; tab ended at ${ended || 'unknown'})`);
+		}
 		finally {
 			try {
 				await browser.tabs.remove(monitorTab.id);
