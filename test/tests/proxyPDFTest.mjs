@@ -443,6 +443,23 @@ describe('ProxyPDF', function () {
 			assert.equal(notified, 1);
 		});
 
+		it("points Wiley's reader page at the file itself", async function () {
+			let urls = await background(function () {
+				return [
+					'https://onlinelibrary.wiley.com/doi/pdf/10.1111/dmcn.14732',
+					'https://onlinelibrary-wiley-com.proxy.example.edu/doi/epdf/10.1111/dmcn.14732',
+					'https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/dmcn.14732?download=true',
+					'https://www.nejm.org/doi/pdf/10.1056/NEJMoa0900854',
+				].map(url => Zotero.ProxyPDF._toFileURL(url));
+			});
+			assert.deepEqual(urls, [
+				'https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/dmcn.14732?download=true',
+				'https://onlinelibrary-wiley-com.proxy.example.edu/doi/pdfdirect/10.1111/dmcn.14732?download=true',
+				'https://onlinelibrary.wiley.com/doi/pdfdirect/10.1111/dmcn.14732?download=true',
+				'https://www.nejm.org/doi/pdf/10.1056/NEJMoa0900854',
+			]);
+		});
+
 		it('encodes the address for a qurl= login URL', async function () {
 			let qurl = 'https://login.proxy.example.edu/login?qurl=';
 			let { result, requested } = await resolveWith({
@@ -561,6 +578,14 @@ describe('ProxyPDF', function () {
 				{ status: 'complete', url: 'https://sso.example.edu/idp/login', hasPassword: true },
 			]);
 			assert.deepEqual(result, { needsLogin: true });
+		});
+
+		it("doesn't take a publisher page's own sign-in form for the library's", async function () {
+			let { result } = await readWith([
+				{ status: 'complete', url: page, hasPassword: true },
+			]);
+			assert.equal(result.why, 'No PDF link on journal-example-org.proxy.example.edu');
+			assert.notProperty(result, 'needsLogin');
 		});
 
 		it("reports the proxy's own page without a sign-in form as a site it doesn't cover", async function () {

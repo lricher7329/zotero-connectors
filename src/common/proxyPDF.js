@@ -230,7 +230,7 @@ Zotero.ProxyPDF = new function () {
 										let doi = m && decodeURIComponent(m[1]).toLowerCase();
 										if (doi) {
 											link = Array.from(document.querySelectorAll(
-												'a[href*="/doi/pdf/"], a[href*="/doi/pdfdirect/"], a[href*="/doi/epdf/"]'
+												'a[href*="/doi/pdf/"], a[href*="/doi/pdfdirect/"], a[href*="/doi/epdf/"], a[href*="/doi/reader/"]'
 											)).find((a) => {
 												let path = decodeURIComponent(new URL(a.href).pathname).toLowerCase();
 												return path.endsWith('/' + doi);
@@ -238,8 +238,9 @@ Zotero.ProxyPDF = new function () {
 										}
 									}
 									if (link) {
-										// The reader page (epdf) has the file itself at pdf
-										pdfURL = link.href.replace('/doi/epdf/', '/doi/pdf/');
+										// The reader pages (epdf, and SAGE's reader) have the file
+										// itself at pdf
+										pdfURL = link.href.replace(/\/doi\/(?:epdf|reader)\//, '/doi/pdf/');
 									}
 								}
 								return {
@@ -277,8 +278,7 @@ Zotero.ProxyPDF = new function () {
 				if (Date.now() - loadedAt > this._tabSettleTime) break;
 			}
 			Zotero.debug(`ProxyPDF: Background tab found no citation_pdf_url: ${JSON.stringify(last)}`);
-			// A sign-in form, on the proxy or on the single sign-on it hands over to
-			if (last.hasPassword) return { needsLogin: true };
+			if (last.hasPassword && this._isSignInPage(url, last.url)) return { needsLogin: true };
 			if (last.status == 'complete' && this._isLoginPage(last.url)) {
 				// The proxy's own page without a sign-in form: it has a session but won't
 				// serve this site
@@ -297,6 +297,28 @@ Zotero.ProxyPDF = new function () {
 			}
 			catch (e) {}
 		}
+	};
+
+	/**
+	 * Some publishers advertise a reader page as the article's PDF. Return the address of the
+	 * file itself where we know it, or the URL unchanged.
+	 */
+	this._toFileURL = function (pdfURL) {
+		try {
+			let url = new URL(pdfURL);
+			// Wiley Online Library, directly or as a proxy-rewritten host: /doi/pdf/ and
+			// /doi/epdf/ are reader pages, /doi/pdfdirect/ is the file
+			if (/(^|[.-])onlinelibrary[.-]wiley[.-]com([.-]|$)/i.test(url.hostname)) {
+				let path = url.pathname.replace(/^\/doi\/(?:pdf|epdf)\//, '/doi/pdfdirect/');
+				if (path != url.pathname) {
+					url.pathname = path;
+					url.search = '?download=true';
+					return url.href;
+				}
+			}
+		}
+		catch (e) {}
+		return pdfURL;
 	};
 
 	/**
@@ -332,7 +354,7 @@ Zotero.ProxyPDF = new function () {
 			}
 			else if (xhr.status >= 200 && xhr.status < 400) {
 				let pdfURL = this._getPDFURLFromHTML(xhr.responseText || xhr.response, pageURL);
-				if (pdfURL) return { pdfURL, pageURL };
+				if (pdfURL) return { pdfURL: this._toFileURL(pdfURL), pageURL };
 			}
 		}
 		catch (e) {
@@ -347,7 +369,7 @@ Zotero.ProxyPDF = new function () {
 		if (page && page.pdfURL) {
 			try {
 				let pdfURL = new URL(page.pdfURL, page.pageURL).href;
-				if (/^https?:/.test(pdfURL)) return { pdfURL, pageURL: page.pageURL };
+				if (/^https?:/.test(pdfURL)) return { pdfURL: this._toFileURL(pdfURL), pageURL: page.pageURL };
 			}
 			catch (e) {}
 		}
@@ -357,6 +379,32 @@ Zotero.ProxyPDF = new function () {
 			// Where the browser ended up, which may be several page-level redirects on
 			pageURL: (page && page.finalURL) || '',
 		};
+	};
+
+	/**
+	 * Whether a page with a password field is the library's sign-in, rather than a publisher
+	 * page that merely has its own sign-in form in the header (as SAGE's do)
+	 *
+	 * @param {String} requestedURL - What the tab was opened at
+	 * @param {String} finalURL - Where it ended up
+	 */
+	this._isSignInPage = function (requestedURL, finalURL) {
+		// The proxy's own page
+		if (this._isLoginPage(finalURL)) return true;
+		let loginURL = this._getLoginURL();
+		// Only a request sent to the proxy's login link can end at the library's sign-on
+		if (!loginURL || !requestedURL.startsWith(loginURL)) return false;
+		// A publisher page served through the proxy: the session is fine
+		if (this._isProxyHost(finalURL, loginURL)) return false;
+		// The proxy passed us on to the site itself, unproxied
+		let target = requestedURL.slice(loginURL.length);
+		try {
+			target = /^https?%3A/i.test(target) ? decodeURIComponent(target) : target;
+			if (this._sameHost(target, finalURL)) return false;
+		}
+		catch (e) {}
+		// Somewhere else with a password field: the single sign-on the proxy hands over to
+		return true;
 	};
 
 	/**
