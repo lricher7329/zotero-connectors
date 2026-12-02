@@ -22,7 +22,7 @@
 	***** END LICENSE BLOCK *****
 */
 
-import { Tab, background, getExtensionURL } from '../support/utils.mjs';
+import { Tab, background, getExtensionURL, delay } from '../support/utils.mjs';
 
 const LOGIN_URL = 'https://login.proxy.example.edu/login?url=';
 
@@ -221,6 +221,47 @@ describe('ProxyPDF', function () {
 				responses: { 'https://doi.org/': { responseURL: landing } },
 			});
 			assert.isNull(result);
+		});
+	});
+	
+	describe('Preferences', function () {
+		var tab = new Tab();
+		
+		before(async function () {
+			await tab.init(getExtensionURL('preferences/preferences.html'));
+			await delay(300);
+		});
+		
+		after(async function () {
+			await background(() => {
+				Zotero.Prefs.clear('proxyPDF.loginURL');
+				Zotero.Prefs.clear('proxyPDF.enabled');
+			});
+			await tab.close();
+		});
+		
+		it('renders the Proxies pane with the proxy PDF settings', async function () {
+			let pane = await tab.run(function () {
+				return {
+					proxySettings: !!document.querySelector('input[name="transparent"]'),
+					enabled: document.querySelector('#proxyPDF-enabled')?.checked,
+					loginURL: document.querySelector('#proxyPDF-loginURL')?.value,
+				};
+			});
+			assert.deepEqual(pane, { proxySettings: true, enabled: true, loginURL: '' });
+		});
+		
+		it('saves the login URL so the background can use it', async function () {
+			const loginURL = 'https://login.proxy.example.edu/login?url=';
+			await tab.run(function (loginURL) {
+				let input = document.querySelector('#proxyPDF-loginURL');
+				let setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+				setter.call(input, loginURL);
+				input.dispatchEvent(new Event('input', { bubbles: true }));
+			}, loginURL);
+			await delay(100);
+			let stored = await background(() => Zotero.Prefs.get('proxyPDF.loginURL'));
+			assert.equal(stored, loginURL);
 		});
 	});
 	

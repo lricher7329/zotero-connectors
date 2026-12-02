@@ -82,7 +82,7 @@ var Zotero_Preferences = {
 		Zotero_Preferences.General.init();
 		Zotero_Preferences.Advanced.init();
 
-		Zotero.Prefs.loadNamespace('proxies').then(function() {
+		Zotero.Prefs.loadNamespace(['proxies', 'proxyPDF']).then(function() {
 			Zotero_Preferences.Proxies.init();
 		});
 
