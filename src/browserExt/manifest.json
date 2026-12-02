@@ -51,6 +51,7 @@
 	"web_accessible_resources": [
 		"images/*",
 		"progressWindow/progressWindow.html",
+		"pagePanel/pagePanel.html",
 		"modalPrompt/modalPrompt.html",
 		"browserAttachmentMonitor/browserAttachmentMonitor.html",
 		"test/data/journalArticle-single.html",

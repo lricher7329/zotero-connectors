@@ -70,6 +70,7 @@ var injectInclude = [
 	'zoteroFrame.js',
 	'messaging_inject.js',
 	'inject/progressWindow_inject.js',
+	'inject/pagePanel_inject.js',
 	'inject/modalPrompt_inject.js',
 	'messagingGeneric.js',
 	'i18n.js',
@@ -127,6 +128,7 @@ var backgroundInclude = [
 	'botBypass.js',
 	'proxyPDF.js',
 	'pdfQueueWorker.js',
+	'pagePanel.js',
 	'itemSaver_background.js',
 	'translators.js',
 	'cachedTypes.js',
@@ -290,6 +292,7 @@ function processFile() {
 			}
 			case 'preferences.html':
 			case 'progressWindow.html':
+			case 'pagePanel.html':
 			case 'modalPrompt.html':
 			case 'translateHost.html':
 			case 'offscreen.html':
@@ -431,6 +434,7 @@ gulp.task('process-custom-scripts', function() {
 		'./src/browserExt/confirm/confirm.html',
 		'./src/common/preferences/preferences.html',
 		'./src/common/progressWindow/progressWindow.html',
+		'./src/common/pagePanel/pagePanel.html',
 		'./src/common/modalPrompt/modalPrompt.html',
 		'./src/browserExt/translateHost/translateHost.html',
 		'./src/browserExt/offscreen/offscreen.html',

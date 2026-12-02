@@ -780,6 +780,11 @@ Zotero.Connector_Browser = new function() {
 			_showPublisherContextMenuItems();
 		}
 		
+		// Library state of the page's article on the button. Not awaited: it asks Zotero.
+		if (Zotero.PagePanel && !isPDF) {
+			Zotero.PagePanel.updateToolbar(tab);
+		}
+		
 		if (!Zotero.isChromium) {
 			_showPreferencesContextMenuItem();
 			_showTabContextMenuItem();
@@ -1116,6 +1121,7 @@ Zotero.Connector_Browser = new function() {
 	function _clearInfoForTab(tabID) {
 		delete _tabInfo[tabID];
 		delete _tabInjections[tabID];
+		if (Zotero.PagePanel) Zotero.PagePanel.onTabRemoved(tabID);
 	}
 	
 	function _updateInfoForTab(tabId, url) {
@@ -1182,12 +1188,63 @@ Zotero.Connector_Browser = new function() {
 		return true;
 	}
 
-	async function _browserAction(tab) {
+	/**
+	 * A tab that was open when the extension was reloaded or updated keeps the old content
+	 * scripts, which can no longer talk to the extension, so a click on the button would do
+	 * nothing. If the page doesn't answer, reload it and wait for the new scripts.
+	 *
+	 * @returns {Promise<Boolean>} False if the page still doesn't answer
+	 */
+	this._ensurePageResponds = async function (tab) {
+		if (Zotero.isSafari) return true;
+		let ping = async () => {
+			try {
+				return !!(await Promise.race([
+					Zotero.Messaging.sendMessage('ping', null, tab, 0),
+					Zotero.Promise.delay(this.PING_TIMEOUT).then(() => false),
+				]));
+			}
+			catch (e) {
+				return false;
+			}
+		};
+		if (await ping()) return true;
+		Zotero.debug(`Tab ${tab.id} has no working content script; reloading it`);
+		await browser.tabs.reload(tab.id);
+		for (let i = 0; i < 40; i++) {
+			await Zotero.Promise.delay(this.PING_TIMEOUT / 4);
+			let current = await browser.tabs.get(tab.id).catch(() => null);
+			if (!current) return false;
+			// Detection has to finish too, or the save would fall back to a plain webpage
+			if (current.status == 'complete' && this.getTabInfo(tab.id).translators && await ping()) {
+				return true;
+			}
+		}
+		return ping();
+	};
+	this.PING_TIMEOUT = 1000;
+
+	this.saveFromPanel = function (tab) {
+		return _browserAction(tab, true);
+	};
+
+	/**
+	 * @param {Object} tab
+	 * @param {Boolean} [saveAnyway] - Save even if the article is already in the library
+	 */
+	async function _browserAction(tab, saveAnyway) {
 		const shouldContinue = await Zotero.HostPermissions.checkChromiumActionPermissions(tab);
 		if (!shouldContinue) {
 			return;
 		}
 		if (!await _ensureScriptsInjected(tab)) {
+			return;
+		}
+		if (!await Zotero.Connector_Browser._ensurePageResponds(tab)) {
+			return;
+		}
+		// Already in the library: the card on the page says so and offers the choices
+		if (!saveAnyway && Zotero.PagePanel && await Zotero.PagePanel.acknowledge(tab)) {
 			return;
 		}
 

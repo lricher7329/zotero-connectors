@@ -300,6 +300,40 @@ var MESSAGES = {
 		canResolve: true,
 		resolve: true,
 	},
+	PagePanel: {
+		getStatus: {
+			background: {minArgs: 1}
+		},
+		requestPDF: {
+			background: {minArgs: 1}
+		},
+		getPanel: {
+			background: {minArgs: 1}
+		},
+		save: true,
+		openPublisher: {
+			background: {minArgs: 1}
+		},
+		setCollapsed: {
+			background: {minArgs: 1}
+		},
+		close: true,
+		setSiteHidden: {
+			background: {minArgs: 1}
+		},
+		filing: {
+			background: {minArgs: 2}
+		},
+		openInZotero: {
+			background: {minArgs: 2}
+		},
+		setSetting: {
+			background: {minArgs: 2}
+		},
+		resize: {
+			background: {minArgs: 1}
+		},
+	},
 	Proxies: {
 		loadPrefs: false,
 		validate: true,

@@ -677,6 +677,123 @@
 	"goToPublisher": {
 		"message": "Go to Publisher"
 	},
+	"pagePanel_inLibraryWithPDF": {
+		"message": "In Library, with PDF"
+	},
+	"pagePanel_inLibraryNoPDF": {
+		"message": "In Library, no PDF"
+	},
+	"pagePanel_inLibrary": {
+		"message": "In Library"
+	},
+	"pagePanel_notInLibrary": {
+		"message": "Not in Library"
+	},
+	"pagePanel_pdf": {
+		"message": "PDF"
+	},
+	"pagePanel_noPDF": {
+		"message": "no PDF"
+	},
+	"pagePanel_pdfQueued": {
+		"message": "PDF queued"
+	},
+	"pagePanel_pdfFetching": {
+		"message": "Getting PDF…"
+	},
+	"pagePanel_pdfFailed": {
+		"message": "PDF not found"
+	},
+	"pagePanel_zoteroOffline": {
+		"message": "Zotero isn't running"
+	},
+	"pagePanel_save": {
+		"message": "Add to Library"
+	},
+	"pagePanel_saveAgain": {
+		"message": "Save another copy"
+	},
+	"pagePanel_openInZotero": {
+		"message": "Open in Zotero"
+	},
+	"pagePanel_openPDF": {
+		"message": "Open PDF"
+	},
+	"pagePanel_showInLibrary": {
+		"message": "Show in Library"
+	},
+	"pagePanel_settings": {
+		"message": "Settings"
+	},
+	"pagePanel_setting_autoPDF": {
+		"message": "Get the PDF automatically when adding to the library"
+	},
+	"pagePanel_setting_showCard": {
+		"message": "Show this card on article pages"
+	},
+	"pagePanel_allSettings": {
+		"message": "All settings…"
+	},
+	"pagePanel_filing": {
+		"message": "Collections and tags…"
+	},
+	"pagePanel_addTags": {
+		"message": "Add tags, separated by commas"
+	},
+	"pagePanel_apply": {
+		"message": "Apply"
+	},
+	"pagePanel_applied": {
+		"message": "Saved."
+	},
+	"pagePanel_noCollections": {
+		"message": "No collections yet."
+	},
+	"pagePanel_filing_scope_collections": {
+		"message": "Turn on the Collections scope in the Zotero MCP plugin settings to change collections."
+	},
+	"pagePanel_filing_scope_tags": {
+		"message": "Turn on the Tags scope in the Zotero MCP plugin settings to add tags."
+	},
+	"pagePanel_filing_not_available": {
+		"message": "Update the Zotero MCP plugin to file from here."
+	},
+	"pagePanel_filing_failed": {
+		"message": "Could not reach Zotero ($1)."
+	},
+	"pagePanel_getPDF": {
+		"message": "Get PDF"
+	},
+	"pagePanel_tryAgain": {
+		"message": "Try Again"
+	},
+	"pagePanel_saving": {
+		"message": "Saving…"
+	},
+	"pagePanel_collapse": {
+		"message": "Collapse"
+	},
+	"pagePanel_expand": {
+		"message": "Expand"
+	},
+	"pagePanel_hideOnSite": {
+		"message": "Don't show on this site"
+	},
+	"pagePanel_showOnSite": {
+		"message": "Show on this site again"
+	},
+	"pagePanel_close": {
+		"message": "Close"
+	},
+	"pagePanel_reason_no_doi": {
+		"message": "The item has no DOI, which the PDF queue needs."
+	},
+	"pagePanel_reason_import_scope_disabled": {
+		"message": "Turn on the Import scope in the Zotero MCP plugin settings."
+	},
+	"pagePanel_reason_other": {
+		"message": "The PDF could not be requested ($1)."
+	},
 	"reloadVia": {
 		"message": "Reload via $1"
 	},

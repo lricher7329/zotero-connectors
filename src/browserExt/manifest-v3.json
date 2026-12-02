@@ -57,6 +57,7 @@
 		"resources": [
 			"images/*",
 			"progressWindow/progressWindow.html",
+			"pagePanel/pagePanel.html",
 			"modalPrompt/modalPrompt.html",
 			"confirm/confirm.html",
 			"test/data/journalArticle-single.html",

@@ -118,6 +118,49 @@ describe('Connector_Browser', function() {
 		});
 	});
 	
+	describe('_ensurePageResponds', function () {
+		// answers: what each ping gets, in order (false: no reply)
+		const run = (answers, hasTab = true) => background(async function (answers, hasTab) {
+			let cb = Zotero.Connector_Browser;
+			let reloads = 0;
+			let timeout = cb.PING_TIMEOUT;
+			cb.PING_TIMEOUT = 20;
+			let stubs = [
+				sinon.stub(Zotero.Messaging, 'sendMessage').callsFake(async () => {
+					let answer = answers.length ? answers.shift() : false;
+					if (answer === 'throw') throw new Error('Receiving end does not exist');
+					return answer || new Promise(() => {});
+				}),
+				sinon.stub(browser.tabs, 'reload').callsFake(async () => { reloads++; }),
+				sinon.stub(browser.tabs, 'get').callsFake(async () => {
+					if (!hasTab) throw new Error('No tab');
+					return { id: 5, status: 'complete' };
+				}),
+				sinon.stub(cb, 'getTabInfo').returns({ translators: [{}] }),
+			];
+			try {
+				return { ok: await cb._ensurePageResponds({ id: 5 }), reloads };
+			}
+			finally {
+				cb.PING_TIMEOUT = timeout;
+				stubs.forEach(stub => stub.restore());
+			}
+		}, answers, hasTab);
+
+		it('leaves a page that answers alone', async function () {
+			assert.deepEqual(await run([true]), { ok: true, reloads: 0 });
+		});
+
+		it('reloads a page whose content script is gone, then carries on', async function () {
+			assert.deepEqual(await run(['throw', true]), { ok: true, reloads: 1 });
+			assert.deepEqual(await run([false, false, true]), { ok: true, reloads: 1 });
+		});
+
+		it('gives up if the tab closes', async function () {
+			assert.deepEqual(await run([false], false), { ok: false, reloads: 1 });
+		});
+	});
+
 	describe('onPDFFrame', function() {
 		it('sets icon to PDF if no translators present', async function () {
 			try {
