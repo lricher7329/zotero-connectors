@@ -230,7 +230,7 @@ Zotero.ProxyPDF = new function () {
 										let doi = m && decodeURIComponent(m[1]).toLowerCase();
 										if (doi) {
 											link = Array.from(document.querySelectorAll(
-												'a[href*="/doi/pdf/"], a[href*="/doi/pdfdirect/"], a[href*="/doi/epdf/"]'
+												'a[href*="/doi/pdf/"], a[href*="/doi/pdfdirect/"], a[href*="/doi/epdf/"], a[href*="/doi/reader/"]'
 											)).find((a) => {
 												let path = decodeURIComponent(new URL(a.href).pathname).toLowerCase();
 												return path.endsWith('/' + doi);
@@ -238,8 +238,9 @@ Zotero.ProxyPDF = new function () {
 										}
 									}
 									if (link) {
-										// The reader page (epdf) has the file itself at pdf
-										pdfURL = link.href.replace('/doi/epdf/', '/doi/pdf/');
+										// The reader pages (epdf, and SAGE's reader) have the file
+										// itself at pdf
+										pdfURL = link.href.replace(/\/doi\/(?:epdf|reader)\//, '/doi/pdf/');
 									}
 								}
 								return {
