@@ -237,7 +237,17 @@ Zotero.PDFQueueWorker = new function () {
 			catch (e) {
 				const BYPASS_TYPE = Zotero.BotBypass.BYPASS_TYPE;
 				if (Zotero.BotBypass.canBotBypass(result.url) != BYPASS_TYPE.FRAME_OR_WINDOW) throw e;
-				attachment.url = await Zotero.BotBypass.passJSDetectionViaHiddenIframe(result.url, tab);
+				try {
+					attachment.url = await Zotero.BotBypass.passJSDetectionViaHiddenIframe(result.url, tab);
+				}
+				catch (e2) {
+					// A hidden frame in a background tab is often too slow or is refused.
+					// Upstream opens a visible window at this point; a background tab of its
+					// own does the same job without interrupting the user. If the publisher
+					// wants a person (a CAPTCHA), this times out and the entry fails.
+					Zotero.debug(`PDFQueueWorker: Hidden frame failed (${e2.message}); trying a monitor tab`);
+					attachment.url = await this._passCheckInMonitorTab(result.url);
+				}
 				buffer = await Zotero.ItemSaver._fetchAttachment(attachment, tab, false);
 			}
 			let problem = this._getDownloadProblem({ status: 200, response: buffer });
@@ -249,6 +259,28 @@ Zotero.PDFQueueWorker = new function () {
 		finally {
 			try {
 				await browser.tabs.remove(tab.id);
+			}
+			catch (e) {}
+		}
+	};
+
+	this._monitorTimeout = 30000;
+
+	/**
+	 * Load the PDF address as a page of its own in a background tab and wait for the browser
+	 * to be handed the real file address
+	 *
+	 * @return {Promise<String>} The address the PDF is finally served from
+	 */
+	this._passCheckInMonitorTab = async function (url) {
+		let monitorURL = Zotero.getExtensionURL("browserAttachmentMonitor/browserAttachmentMonitor.html");
+		let monitorTab = await browser.tabs.create({ url: monitorURL, active: false });
+		try {
+			return await Zotero.BrowserAttachmentMonitor.waitForAttachment(monitorTab.id, url, this._monitorTimeout);
+		}
+		finally {
+			try {
+				await browser.tabs.remove(monitorTab.id);
 			}
 			catch (e) {}
 		}
