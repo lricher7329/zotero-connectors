@@ -43,6 +43,22 @@
 	let filing = null;
 	let filingFor = null;
 	let filingMessage = { text: '', ok: false };
+	// Tags picked in the tag box and not yet applied, and what the library offers for the
+	// text being typed
+	let pendingTags = [];
+	let suggestions = [];
+	let suggestionIndex = -1;
+	let suggestTimer = null;
+	let suggestCount = 0;
+	// A save the card is showing in place of Zotero's save box: see progressWindow_inject.js
+	let saving = false;
+	let savingTimer = null;
+	let saveRows = new Map();
+	// Open the collection picker once a newly saved article turns up in the library
+	let fileAfterSave = false;
+	const SUGGEST_DELAY = 150;
+	// A save that says nothing for this long is taken to be over
+	const SAVE_QUIET_TIME = 90 * 1000;
 
 	let getString = (name, sub) => Zotero.getString('pagePanel_' + name, sub);
 
@@ -99,8 +115,8 @@
 		let view = describe(status, waitingFor);
 		el.card.hidden = false;
 		el.card.classList.toggle('collapsed', !!panel.collapsed);
-		el.status.textContent = view.label;
-		el.status.className = view.tone || '';
+		el.status.textContent = saving ? getString('saving') : view.label;
+		el.status.className = saving ? '' : (view.tone || '');
 		el.collapse.textContent = panel.collapsed ? '▴' : '▾';
 		el.collapse.title = getString(panel.collapsed ? 'expand' : 'collapse');
 		el.title.textContent = status.inLibrary ? (status.title || '') : '';
@@ -108,10 +124,11 @@
 
 		let openIsPrimary = view.primary == 'open';
 		el.primary.hidden = !view.primary || openIsPrimary;
-		el.primary.disabled = !!view.busy;
+		el.primary.disabled = !!view.busy || saving;
+		renderProgress();
 		el.primary.dataset.action = view.primary || '';
 		el.primary.textContent = {
-			save: getString(view.busy ? 'saving' : 'save'),
+			save: getString(view.busy || saving ? 'saving' : 'save'),
 			getPDF: getString(view.busy ? 'pdfFetching' : 'getPDF'),
 			retryPDF: getString('tryAgain'),
 		}[view.primary] || '';
@@ -135,7 +152,7 @@
 		el.filingMessage.className = filingMessage.ok ? 'ok' : '';
 		el.autoPDF.checked = !!(panel.settings && panel.settings.autoPDF);
 		el.showCard.checked = !panel.settings || panel.settings.showCard !== false;
-		el.saveAgain.hidden = !view.canSaveAgain;
+		el.saveAgain.hidden = !view.canSaveAgain || saving;
 		el.publisherProxy.hidden = !(status.doi && panel.hasProxy);
 		el.publisher.hidden = !status.doi;
 		reportHeight();
@@ -154,6 +171,13 @@
 		panel = next;
 		let status = panel.status;
 		if (waitingFor == 'save' && status.inLibrary) waitingFor = null;
+		if (fileAfterSave && !saving && status.inLibrary) {
+			fileAfterSave = false;
+			if (!filing) {
+				await openFiling();
+				return;
+			}
+		}
 		if (waitingFor == 'pdf' && (status.hasPDF || status.queueStatus == 'failed')) waitingFor = null;
 		render();
 	}
@@ -179,8 +203,90 @@
 
 	async function save() {
 		message = '';
+		// Filing is offered after a first save; another copy of a held paper is just saved
+		fileAfterSave = !panel.status.inLibrary;
 		poll('save');
 		await Zotero.PagePanel.save();
+	}
+
+	function renderProgress() {
+		el.progress.textContent = '';
+		if (!saving) return;
+		for (let row of saveRows.values()) {
+			let line = document.createElement('div');
+			if (row.parentItem) line.className = 'child';
+			let name = document.createElement('span');
+			name.className = 'name';
+			name.textContent = row.title || '';
+			name.title = row.title || '';
+			let state = document.createElement('span');
+			if (row.progress === false) {
+				state.textContent = '✗';
+				state.className = 'failed';
+			}
+			else if (row.progress >= 100) {
+				state.textContent = '✓';
+			}
+			else {
+				state.textContent = '…';
+			}
+			line.append(name, state);
+			el.progress.append(line);
+		}
+	}
+
+	function setSaving(on) {
+		saving = on;
+		clearTimeout(savingTimer);
+		if (on) {
+			savingTimer = setTimeout(() => {
+				setSaving(false);
+				render();
+			}, SAVE_QUIET_TIME);
+		}
+		else {
+			saveRows.clear();
+		}
+	}
+
+	// The save is shown here, not in Zotero's save box
+	function saveStarted() {
+		if (!panel) return;
+		if (!saving) {
+			saveRows.clear();
+			fileAfterSave = !panel.status.inLibrary;
+		}
+		message = '';
+		setSaving(true);
+		panel.collapsed = false;
+		settingsOpen = false;
+		render();
+	}
+
+	function saveProgress(row) {
+		if (!panel || !row) return;
+		if (!saving) saveStarted();
+		setSaving(true);
+		saveRows.set(row.id, row);
+		render();
+	}
+
+	/**
+	 * @param {Boolean} saved - false when the save stopped or went to the save box
+	 */
+	function saveEnded(saved) {
+		if (!panel) return;
+		setSaving(false);
+		if (saved) {
+			poll('save');
+			// Usually there already; the poll covers a slow write
+			refresh(true).catch(() => {});
+		}
+		else {
+			fileAfterSave = false;
+			waitingFor = null;
+			render();
+		}
 	}
 
 	async function getPDF() {
@@ -223,10 +329,129 @@
 			chip.textContent = tag;
 			el.tags.append(chip);
 		}
+		renderPendingTags();
+		renderSuggestions();
 		el.addTags.disabled = !filing.canTag;
 		el.apply.disabled = !filing.canFile && !filing.canTag;
 		if (!filing.canFile && !filingMessage.text) {
 			filingMessage = { text: filingError('scope_collections'), ok: false };
+		}
+	}
+
+	function renderPendingTags() {
+		el.pendingTags.textContent = '';
+		for (let tag of pendingTags) {
+			let chip = document.createElement('span');
+			chip.textContent = tag;
+			let remove = document.createElement('button');
+			remove.type = 'button';
+			remove.textContent = '×';
+			remove.title = getString('removeTag', tag);
+			remove.addEventListener('click', () => {
+				pendingTags = pendingTags.filter(other => other != tag);
+				renderPendingTags();
+				reportHeight();
+			});
+			chip.append(remove);
+			el.pendingTags.append(chip);
+		}
+	}
+
+	function renderSuggestions() {
+		el.suggestions.textContent = '';
+		el.suggestions.hidden = !suggestions.length;
+		el.addTags.setAttribute('aria-expanded', String(!!suggestions.length));
+		suggestions.forEach((tag, index) => {
+			let option = document.createElement('button');
+			option.type = 'button';
+			option.setAttribute('role', 'option');
+			option.textContent = tag;
+			option.title = tag;
+			option.classList.toggle('active', index == suggestionIndex);
+			// mousedown, so the tag box keeps the focus
+			option.addEventListener('mousedown', (event) => {
+				event.preventDefault();
+				addPendingTag(tag);
+			});
+			el.suggestions.append(option);
+		});
+	}
+
+	function clearSuggestions() {
+		clearTimeout(suggestTimer);
+		suggestCount++;
+		suggestions = [];
+		suggestionIndex = -1;
+	}
+
+	function hasTag(list, tag) {
+		return list.some(other => other.toLowerCase() == tag.toLowerCase());
+	}
+
+	function addPendingTag(tag) {
+		tag = (tag || '').trim();
+		if (tag && filing && !hasTag(pendingTags, tag) && !hasTag(filing.tags, tag)) {
+			pendingTags.push(tag);
+		}
+		el.addTags.value = '';
+		clearSuggestions();
+		renderPendingTags();
+		renderSuggestions();
+		reportHeight();
+	}
+
+	// Look the typed text up among the library's tags, a moment after the typing stops
+	function suggestTags() {
+		// A comma ends a tag, as it did when the box took a list
+		let parts = el.addTags.value.split(',');
+		if (parts.length > 1) {
+			let rest = parts.pop();
+			parts.forEach(part => part.trim() && addPendingTag(part));
+			el.addTags.value = rest.replace(/^\s+/, '');
+		}
+		let text = el.addTags.value.trim();
+		clearSuggestions();
+		if (!text) {
+			renderSuggestions();
+			reportHeight();
+			return;
+		}
+		let count = suggestCount;
+		suggestTimer = setTimeout(async () => {
+			let found = await Zotero.PagePanel.tagSearch(text).catch(() => []);
+			// The text has moved on, or the picker has closed
+			if (count != suggestCount || !filing) return;
+			suggestions = (found || []).filter(tag => !hasTag(pendingTags, tag) && !hasTag(filing.tags, tag));
+			suggestionIndex = -1;
+			renderSuggestions();
+			reportHeight();
+		}, SUGGEST_DELAY);
+	}
+
+	function tagKey(event) {
+		if (event.key == 'ArrowDown' || event.key == 'ArrowUp') {
+			if (!suggestions.length) return;
+			event.preventDefault();
+			let step = event.key == 'ArrowDown' ? 1 : -1;
+			// One step past either end is the typed text itself
+			suggestionIndex = ((suggestionIndex + 1 + step + suggestions.length + 1) % (suggestions.length + 1)) - 1;
+			renderSuggestions();
+		}
+		else if (event.key == 'Enter') {
+			event.preventDefault();
+			if (suggestionIndex >= 0) addPendingTag(suggestions[suggestionIndex]);
+			else if (el.addTags.value.trim()) addPendingTag(el.addTags.value);
+			else applyFiling();
+		}
+		else if (event.key == 'Escape' && suggestions.length) {
+			clearSuggestions();
+			renderSuggestions();
+			reportHeight();
+		}
+		else if (event.key == 'Backspace' && !el.addTags.value && pendingTags.length) {
+			pendingTags.pop();
+			renderPendingTags();
+			reportHeight();
 		}
 	}
 
@@ -236,7 +461,13 @@
 			render();
 			return;
 		}
+		await openFiling();
+	}
+
+	async function openFiling() {
 		filingMessage = { text: '', ok: false };
+		pendingTags = [];
+		clearSuggestions();
 		let result = await Zotero.PagePanel.filing(panel.status.itemKey);
 		if (!result || result.error) {
 			message = filingError((result && result.error) || 'unknown');
@@ -256,7 +487,11 @@
 		if (filing.canFile) {
 			change.collections = Array.from(el.collections.querySelectorAll('input:checked'), box => box.value);
 		}
-		let tags = el.addTags.value.split(',').map(tag => tag.trim()).filter(Boolean);
+		// What was picked, and anything typed and not yet picked
+		let tags = pendingTags.slice();
+		for (let tag of el.addTags.value.split(',').map(tag => tag.trim()).filter(Boolean)) {
+			if (!hasTag(tags, tag)) tags.push(tag);
+		}
 		if (tags.length) change.addTags = tags;
 		el.apply.disabled = true;
 		let result = await Zotero.PagePanel.filing(filingFor, change);
@@ -266,6 +501,8 @@
 		else {
 			filing = result;
 			el.addTags.value = '';
+			pendingTags = [];
+			clearSuggestions();
 			filingMessage = { text: getString('applied'), ok: true };
 		}
 		renderFiling();
@@ -288,7 +525,8 @@
 			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
 			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
 			['siteHidden', 'site-hidden'], ['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
-			['tags', 'tags'], ['addTags', 'add-tags'], ['filingMessage', 'filing-message'], ['apply', 'apply'],
+			['tags', 'tags'], ['addTags', 'add-tags'], ['pendingTags', 'pending-tags'],
+			['suggestions', 'tag-suggestions'], ['progress', 'progress'], ['filingMessage', 'filing-message'], ['apply', 'apply'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
@@ -334,9 +572,8 @@
 		el.saveAgain.addEventListener('click', save);
 		el.filingToggle.addEventListener('click', toggleFiling);
 		el.apply.addEventListener('click', applyFiling);
-		el.addTags.addEventListener('keydown', (event) => {
-			if (event.key == 'Enter') applyFiling();
-		});
+		el.addTags.addEventListener('keydown', tagKey);
+		el.addTags.addEventListener('input', suggestTags);
 		// Ask Zotero directly, which needs no prompt from the browser and leaves no empty tab.
 		// The links' own zotero:// addresses are the fallback for an older plugin.
 		for (let [link, what, key] of [[el.openPDF, 'pdf', 'pdfKey'], [el.open, 'item', 'itemKey']]) {
@@ -350,9 +587,20 @@
 		el.publisherProxy.addEventListener('click', () => Zotero.PagePanel.openPublisher(true));
 		el.publisher.addEventListener('click', () => Zotero.PagePanel.openPublisher(false));
 
+		// A click on the page outside the card
+		Zotero.Messaging.addMessageListener('pagePanelFrame.collapse', function () {
+			// Not saved as the preference: the next page opens as the collapse button left it
+			if (!panel || panel.collapsed) return;
+			panel.collapsed = true;
+			render();
+		});
+		Zotero.Messaging.addMessageListener('pagePanelFrame.saveStarted', () => saveStarted());
+		Zotero.Messaging.addMessageListener('pagePanelFrame.saveProgress', args => saveProgress(args && args[0]));
+		Zotero.Messaging.addMessageListener('pagePanelFrame.saveEnded', args => saveEnded(!!(args && args[0])));
 		// The save box has closed: the save may have changed the answer
 		Zotero.Messaging.addMessageListener('pagePanelFrame.refresh', function () {
 			if (!panel) return;
+			setSaving(false);
 			// Zotero may still be writing the item, so ask now and once more shortly after
 			refresh(true).catch(() => {});
 			setTimeout(() => refresh(true).catch(() => {}), 3000);

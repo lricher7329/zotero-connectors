@@ -37,7 +37,7 @@ Zotero.PagePanel = new function () {
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-02 card-8';
+	const BUILD = '2026-12-03 card-9';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -226,6 +226,24 @@ Zotero.PagePanel = new function () {
 		catch (e) {
 			Zotero.debug(`PagePanel: Could not open ${itemKey} in Zotero: ${e}`);
 			return false;
+		}
+	};
+
+	/**
+	 * The library's tags that match what was typed in the card's tag box. Empty when Zotero or
+	 * its plugin can't answer: the tag can still be typed in full.
+	 *
+	 * @param {String} query
+	 * @return {Promise<String[]>}
+	 */
+	this.tagSearch = async function (query) {
+		if (typeof query != 'string' || !query.trim()) return [];
+		try {
+			let result = await Zotero.Connector.callMethod('tagSearch', { query: query.trim() });
+			return Array.isArray(result && result.tags) ? result.tags : [];
+		}
+		catch (e) {
+			return [];
 		}
 	};
 

@@ -68,6 +68,7 @@ async function run(s) {
 				if (s.failStatus !== undefined) {
 					throw new Zotero.Connector.CommunicationError('failed', s.failStatus);
 				}
+				if (method == 'tagSearch') return { tags: ['migraine', 'Migraine with aura'] };
 				return method == 'libraryStatus' ? s.answer : { outcome: 'queued', reason: null };
 			}),
 			sinon.stub(Zotero.PDFQueueWorker, 'tick').callsFake(async () => calls.push(['tick'])),
@@ -315,6 +316,14 @@ describe('PagePanel', function () {
 			}
 		});
 
+		it('looks up the library\'s tags for the tag box, and offers none when it cannot', async function () {
+			let { results, calls } = await run({ steps: [['tagSearch', ' mig '], ['tagSearch', '  ']] });
+			assert.deepEqual(results, [['migraine', 'Migraine with aura'], []]);
+			assert.deepEqual(calls, [['tagSearch', { query: 'mig' }]]);
+			({ results } = await run({ failStatus: 404, steps: [['tagSearch', 'mig']] }));
+			assert.deepEqual(results, [[]]);
+		});
+
 		it('can be closed for the page, or hidden for the site and brought back', async function () {
 			let { calls, prefs, results } = await run({
 				answer: HELD,
@@ -499,6 +508,70 @@ describe('PagePanel', function () {
 			}
 		});
 
+		it('finds tags as they are typed and adds the ones picked', async function () {
+			await background(function () {
+				let state = { collections: [], tags: ['Migraine'], canFile: true, canTag: true };
+				sinon.stub(Zotero.PagePanel, 'filing').callsFake(async (itemKey, change) => {
+					if (change) state.tags = state.tags.concat(change.addTags || []);
+					return JSON.parse(JSON.stringify(state));
+				});
+				sinon.stub(Zotero.PagePanel, 'tagSearch').callsFake(async (query) => {
+					return ['Migraine', 'migraine with aura', 'Chronic migraine'].filter(tag => tag.toLowerCase().includes(query));
+				});
+			});
+			try {
+				await show(Object.assign({}, STATUS, HELD));
+				let wait = () => new Promise(resolve => setTimeout(resolve, 400));
+				let type = function (text) {
+					let box = document.getElementById('add-tags');
+					box.value = text;
+					box.dispatchEvent(new Event('input'));
+				};
+				let key = function (name) {
+					document.getElementById('add-tags').dispatchEvent(new KeyboardEvent('keydown', { key: name }));
+				};
+				let read = function () {
+					return {
+						offered: Array.from(document.querySelectorAll('#tag-suggestions button'), b => b.textContent),
+						offeredShown: !document.getElementById('tag-suggestions').hidden,
+						pending: Array.from(document.querySelectorAll('#pending-tags span'), chip => chip.firstChild.textContent),
+						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.textContent),
+						box: document.getElementById('add-tags').value,
+					};
+				};
+				await tab.runInPage(() => document.getElementById('filing-toggle').click());
+				await tab.runInPage(wait);
+				await tab.runInPage(type, 'mig');
+				await tab.runInPage(wait);
+				let picker = await tab.runInPage(read);
+				// The item's own tag is not offered again
+				assert.deepEqual(picker.offered, ['migraine with aura', 'Chronic migraine']);
+				assert.isTrue(picker.offeredShown);
+
+				// Arrow down and Enter picks the first; typed text and Enter adds a new tag
+				await tab.runInPage(key, 'ArrowDown');
+				await tab.runInPage(key, 'Enter');
+				await tab.runInPage(type, 'brand new');
+				await tab.runInPage(key, 'Enter');
+				picker = await tab.runInPage(read);
+				assert.deepEqual(picker.pending, ['migraine with aura', 'brand new']);
+				assert.isFalse(picker.offeredShown);
+				assert.equal(picker.box, '');
+
+				await tab.runInPage(() => document.getElementById('apply').click());
+				await tab.runInPage(wait);
+				picker = await tab.runInPage(read);
+				assert.deepEqual(picker.tags, ['Migraine', 'migraine with aura', 'brand new']);
+				assert.deepEqual(picker.pending, []);
+			}
+			finally {
+				await background(function () {
+					Zotero.PagePanel.filing.restore();
+					Zotero.PagePanel.tagSearch.restore();
+				});
+			}
+		});
+
 		it('says when Zotero is closed', async function () {
 			let card = await show({ doi: STATUS.doi, pmid: null, online: false });
 			assert.equal(card.status, "Zotero isn't running");
@@ -531,6 +604,10 @@ describe('PagePanel', function () {
 				sinon.stub(Zotero.PagePanel, '_readPage').resolves({ doi: '10.1056/NEJMoa0900854' });
 				sinon.stub(Zotero.Connector, 'checkIsOnline').resolves(true);
 				sinon.stub(Zotero.Connector, 'callMethod').callsFake(async (method) => {
+					if (method == 'getSelectedCollection') {
+						let library = { id: 'L1', name: 'My Library', level: 0, filesEditable: true };
+						return Object.assign({ libraryID: 1, libraryEditable: true, targets: [library], tags: {} }, library);
+					}
 					return method == 'libraryStatus' ? held : {};
 				});
 				Zotero.PagePanel._cache.clear();
@@ -573,6 +650,52 @@ describe('PagePanel', function () {
 			assert.equal((await style()).display, 'none');
 			await tab.run(() => Zotero.PagePanelInject.onSaveBox(false));
 			assert.equal((await style()).display, 'block');
+		});
+
+		it('shows a save in the card and keeps the save box away', async function () {
+			let cardFrame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'));
+			let read = () => cardFrame.evaluate(() => ({
+				status: document.getElementById('status').textContent,
+				rows: Array.from(document.querySelectorAll('#progress div'), row => row.textContent),
+			}));
+			let pause = () => new Promise(resolve => setTimeout(resolve, 300));
+			await tab.run(async function () {
+				await Zotero.Messaging.receiveMessage(['progressWindow.show', ['session1']]);
+				await Zotero.Messaging.receiveMessage(['progressWindow.itemProgress',
+					{ sessionID: 'session1', id: 1, title: 'Paper', parentItem: false, progress: 100 }]);
+				await Zotero.Messaging.receiveMessage(['progressWindow.itemProgress',
+					{ sessionID: 'session1', id: 2, title: 'Full Text PDF', parentItem: 1, progress: 40 }]);
+			});
+			await pause();
+			assert.deepEqual(await read(), { status: 'Saving…', rows: ['Paper✓', 'Full Text PDF…'] });
+			assert.isFalse(tab.page.frames().some(f => f.url().includes('progressWindow/')));
+
+			await tab.run(() => Zotero.Messaging.receiveMessage(['progressWindow.done', [true]]));
+			await pause();
+			assert.deepEqual(await read(), { status: 'In Library · PDF ✓', rows: [] });
+			assert.isFalse(tab.page.frames().some(f => f.url().includes('progressWindow/')));
+		});
+
+		it('hands a save that fails back to the save box', async function () {
+			await tab.run(async function () {
+				await Zotero.Messaging.receiveMessage(['progressWindow.show', ['session2']]);
+				await Zotero.Messaging.receiveMessage(['progressWindow.done', [false, 'unexpectedError']]);
+			});
+			await tab.page.waitForFrame(f => f.url().includes('progressWindow/'), { timeout: 5000 });
+			let cardFrame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'));
+			let element = await cardFrame.frameElement();
+			assert.equal(await element.evaluate(node => node.style.display), 'none');
+			await tab.run(() => Zotero.Messaging.receiveMessage(['progressWindow.close', null]));
+			assert.equal(await element.evaluate(node => node.style.display), 'block');
+		});
+
+		it('collapses when the page outside it is clicked', async function () {
+			let cardFrame = await tab.page.waitForFrame(f => f.url().includes('pagePanel/pagePanel.html'));
+			let collapsed = () => cardFrame.evaluate(() => document.getElementById('card').classList.contains('collapsed'));
+			assert.isFalse(await collapsed());
+			await tab.page.mouse.click(20, 300);
+			await cardFrame.waitForFunction(() => document.getElementById('card').classList.contains('collapsed'), { timeout: 3000 });
+			assert.isTrue(await collapsed());
 		});
 
 		it('closes with its x and comes back when the button is clicked', async function () {

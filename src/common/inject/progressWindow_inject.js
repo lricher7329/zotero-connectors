@@ -67,6 +67,27 @@ if (isTopWindow) {
 	var scrollX;
 	var scrollY;
 	var zoteroFrame;
+	// The card on the page (pagePanel_inject.js) is showing this save in place of this box
+	var cardHasSave = false;
+	var cardHeadline;
+	// Progress that arrived for the session so far, for a card that takes the save a moment late
+	var sessionProgress = new Map();
+	
+	function sendToCard(name, args = []) {
+		return Zotero.Messaging.sendToZoteroFrames(`pagePanelFrame.${name}`, args);
+	}
+	
+	/**
+	 * Take a save back from the card for something only this box can show, such as an error
+	 */
+	async function takeBackFromCard() {
+		if (!cardHasSave) return;
+		cardHasSave = false;
+		sendToCard('saveEnded', [false]);
+		frameIsHidden = false;
+		await showFrame();
+		await updateFromClient(cardHeadline);
+	}
 	
 	async function sendMessageToFrame(name, data = {}) {
 		return Zotero.Messaging.sendToZoteroFrames(name, data);
@@ -173,6 +194,7 @@ if (isTopWindow) {
 	}
 	
 	async function addError() {
+		await takeBackFromCard();
 		await showFrame();
 		addEvent("addError", Array.from(arguments));
 	}
@@ -440,6 +462,7 @@ if (isTopWindow) {
 		if (currentSessionID) {
 			// If session has changed, reset state before reopening
 			if (currentSessionID != sessionID) {
+				sessionProgress.clear();
 				resetFrame();
 				// Disable closing on mouseleave until save finishes. (This is disabled initially
 				// but is enabled when a save finishes, so we have to redisable it for a new session.)
@@ -448,6 +471,19 @@ if (isTopWindow) {
 			}
 		}
 		currentSessionID = sessionID;
+		
+		// On an article page the card shows the save, and this box stays away
+		if (!readOnly && !cardHasSave && Zotero.PagePanelInject && await Zotero.PagePanelInject.takeSave()) {
+			// Closed while the card was being asked (the Select Items dialog)
+			if (frameIsHidden) return true;
+			cardHasSave = true;
+			cardHeadline = headline;
+		}
+		if (cardHasSave) {
+			await sendToCard('saveStarted');
+			for (let data of sessionProgress.values()) sendToCard('saveProgress', [data]);
+			return true;
+		}
 		
 		await showFrame();
 		
@@ -472,6 +508,8 @@ if (isTopWindow) {
 	Zotero.Messaging.addMessageListener("progressWindow.itemProgress", (data) => {
 		// Skip progress updates for a previous session
 		if (data.sessionID && data.sessionID != currentSessionID) return;
+		sessionProgress.set(data.id, data);
+		if (cardHasSave) sendToCard('saveProgress', [data]);
 		// Keep progress window open as long as we're receiving updates
 		addEvent("updateProgress", [data.id, data]);
 	});
@@ -481,6 +519,10 @@ if (isTopWindow) {
 		// the popup has been initialized (e.g., when displaying the Select Items dialog) it's
 		// not made visible
 		frameIsHidden = true;
+		if (cardHasSave) {
+			cardHasSave = false;
+			sendToCard('saveEnded', [false]);
+		}
 		
 		hideFrame();
 	});
@@ -490,10 +532,26 @@ if (isTopWindow) {
 	});
 
 	Zotero.Messaging.addMessageListener("progressWindow.reopen", function () {
+		if (cardHasSave) return;
 		showFrame();
 	});
 	
 	Zotero.Messaging.addMessageListener("progressWindow.done", async (returnValue) => {
+		if (cardHasSave && returnValue[0]) {
+			cardHasSave = false;
+			sendToCard('saveEnded', [true]);
+			return;
+		}
+		if (cardHasSave) {
+			// The card has no room for an error and its advice: show it here, focused tab or not
+			if (returnValue.length < 2) {
+				returnValue.push('translationError');
+			}
+			closeOnLeave = 8000;
+			await addError(returnValue[1], ...returnValue.slice(2));
+			startCloseTimer(8000);
+			return;
+		}
 		const isTabFocused = await Zotero.Connector_Browser.isTabFocused();
 		if (!isTabFocused) {
 			// Don't queue hiding the progress bar if the save finished when the tab was not focused,

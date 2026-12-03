@@ -197,22 +197,106 @@ html, body {
 	flex: none;
 }
 
+/* The item's own tags: two rows, the rest by scrolling, so a well-tagged paper stays short */
 #tags {
+	max-height: 42px;
+	overflow-y: auto;
 	margin-bottom: 6px;
 	color: #555;
 	overflow-wrap: anywhere;
 }
 
-#tags:empty {
+#tags:empty, #pending-tags:empty {
 	display: none;
 }
 
-#tags span {
+#tags span, #pending-tags span {
 	display: inline-block;
 	margin: 0 4px 3px 0;
 	padding: 0 6px;
 	border-radius: 8px;
 	background: #eef2f8;
+}
+
+/* Tags chosen and not yet applied */
+#pending-tags {
+	margin-bottom: 4px;
+	overflow-wrap: anywhere;
+}
+
+#pending-tags span {
+	background: #dce8fb;
+	color: #1d4a94;
+}
+
+#pending-tags button {
+	margin-left: 4px;
+	border: none;
+	background: none;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+	cursor: pointer;
+}
+
+#tag-suggestions {
+	margin: -4px 0 6px;
+	border: 1px solid #c8c8c8;
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+#tag-suggestions[hidden] {
+	display: none;
+}
+
+#tag-suggestions button {
+	display: block;
+	width: 100%;
+	border: none;
+	background: none;
+	padding: 3px 6px;
+	font: inherit;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+
+#tag-suggestions button:hover, #tag-suggestions button.active {
+	background: #e6eefb;
+}
+
+/* What a save under way has reached: the item, then its files */
+#progress {
+	margin-bottom: 6px;
+	font-size: 12px;
+	color: #444;
+}
+
+#progress:empty {
+	display: none;
+}
+
+#progress div {
+	display: flex;
+	gap: 6px;
+}
+
+#progress div.child {
+	padding-left: 12px;
+}
+
+#progress .name {
+	flex: 1;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+#progress .failed {
+	color: #b3261e;
 }
 
 #add-tags {

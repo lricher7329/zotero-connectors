@@ -37,6 +37,7 @@
 			<div id="body">
 				<div id="title"></div>
 				<div id="detail"></div>
+				<div id="progress"></div>
 				<button id="primary" type="button"></button>
 				<a id="open-pdf" class="primary" hidden></a>
 				<a id="open" hidden></a>
@@ -48,7 +49,9 @@
 			<div id="filing" hidden>
 				<div id="collections" role="group"></div>
 				<div id="tags"></div>
-				<input id="add-tags" type="text" autocomplete="off">
+				<div id="pending-tags"></div>
+				<input id="add-tags" type="text" autocomplete="off" role="combobox" aria-controls="tag-suggestions" aria-expanded="false">
+				<div id="tag-suggestions" role="listbox" hidden></div>
 				<div id="filing-row">
 					<span id="filing-message" role="status"></span>
 					<button id="apply" type="button"></button>
