@@ -1,0 +1,7 @@
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- Offprint in grey, for when Zotero isn't running. Not part of Zotero; added 2026-12-03. -->
+<path d="M2 5.2a1 1 0 0 1 1-1h1.2V13h6.6v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z" fill="#C9C9C9"/>
+<path d="M5.4 2a1 1 0 0 1 1-1h4.1L14 4.5v6.3a1 1 0 0 1-1 1H6.4a1 1 0 0 1-1-1z" fill="#8A8A8A"/>
+<path d="M10.5 1v2.5a1 1 0 0 0 1 1H14z" fill="#5F5F5F"/>
+<circle cx="9.7" cy="7.9" r="1.75" stroke="#fff" stroke-width="1.2"/>
+</svg>

@@ -883,16 +883,16 @@ Zotero.Connector_Browser = new function() {
 		Zotero.Connector.checkIsOnline().then(function(isOnline) {
 			var icon, title;
 			if (isOnline) {
-				icon = getHiDPIImagePaths("images/toolbar/z.png");
+				icon = getHiDPIImagePaths("images/toolbar/offprint.png");
 				title = Zotero.getString('browserAction_status_online', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			else if (isOnline === null) {
 				// Zotero's status is unknown without localhost access, so don't claim it's offline
-				icon = getHiDPIImagePaths("images/toolbar/z.png");
+				icon = getHiDPIImagePaths("images/toolbar/offprint.png");
 				title = Zotero.getString('appConnector', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			else {
-				icon = "images/zotero-z-32px-offline.png";
+				icon = getHiDPIImagePaths("images/toolbar/offprint-offline.png");
 				title = Zotero.getString('browserAction_status_offline', ZOTERO_CONFIG.CLIENT_NAME);
 			}
 			if (typeof message === 'string') {
@@ -1106,7 +1106,7 @@ Zotero.Connector_Browser = new function() {
 	function _showMessageButton(tab) {
 		browser.action.setIcon({
 			tabId: tab.id,
-			path: getHiDPIImagePaths("images/toolbar/z.png")
+			path: getHiDPIImagePaths("images/toolbar/offprint.png")
 		});
 		browser.action.setTitle({
 			tabId: tab.id,

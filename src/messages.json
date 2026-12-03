@@ -642,7 +642,7 @@
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"integration_googleDocs_uiChanged": {
-		"message": "Google Docs has changed in a way that affects Zotero integration. Please submit a <a href=\"https://www.zotero.org/support/reporting_problems\">Report ID</a> from Offprint on the <a href=\"https://forums.zotero.org\">Zotero Forums</a>."
+		"message": "Google Docs has changed in a way that affects Zotero integration. Offprint is a modified version of Zotero Connector, so please don't report this on the Zotero Forums. Check for a newer build on <a href=\"https://github.com/lricher7329/zotero-connectors\">Offprint's page</a>."
 	},
 	"integration_googleDocs_unexpectedError": {
 		"message": "An unexpected error occurred while working with your document. Please try again. If the problem persists, restart your browser and $1.",
