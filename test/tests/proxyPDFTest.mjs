@@ -185,6 +185,31 @@ describe('ProxyPDF', function () {
 		});
 	});
 
+	describe('_getPDFURLFromHTML for a PDF form', function () {
+		it("takes the article's own PDF form on an Annual Reviews page, not a supplement's", async function () {
+			let results = await background(function () {
+				let host = 'https://www-annualreviews-org.login.ezproxy.example.edu';
+				let page = host + '/content/journals/10.1146/annurev.clinpsy.3.022806.091415';
+				let form = (file, item) => `<form method="POST" action="/deliver/fulltext/clinpsy/3/1/${file}.pdf`
+					+ `?itemId=${encodeURIComponent(item)}&amp;mimeType=pdf" class="ft-download-content__form--pdf">`;
+				let supplement = form('Supplement1', '/content/suppdata/10.1146/annurev.clinpsy.3.022806.091415-1');
+				let article = form('annurev.clinpsy.3.022806.091415', '/content/journals/10.1146/annurev.clinpsy.3.022806.091415');
+				return [
+					Zotero.ProxyPDF._getPDFURLFromHTML(supplement + article, page),
+					Zotero.ProxyPDF._getPDFURLFromHTML(supplement, page),
+					// The same forms on some other page are not this page's article
+					Zotero.ProxyPDF._getPDFURLFromHTML(supplement + article, host + '/content/journals/clinpsy/browse'),
+				];
+			});
+			assert.deepEqual(results, [
+				'https://www-annualreviews-org.login.ezproxy.example.edu/deliver/fulltext/clinpsy/3/1/'
+					+ 'annurev.clinpsy.3.022806.091415.pdf?itemId=%2Fcontent%2Fjournals%2F10.1146%2Fannurev.clinpsy.3.022806.091415&mimeType=pdf',
+				null,
+				null,
+			]);
+		});
+	});
+
 	describe('resolve', function () {
 		const item = { DOI: '10.2337/diacare.8.5.491' };
 		const landing = 'https://journal.example.org/content/8/5/491';

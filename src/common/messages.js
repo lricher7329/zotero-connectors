@@ -324,6 +324,9 @@ var MESSAGES = {
 		filing: {
 			background: {minArgs: 2}
 		},
+		tagSearch: {
+			background: {minArgs: 1}
+		},
 		openInZotero: {
 			background: {minArgs: 2}
 		},

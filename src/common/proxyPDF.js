@@ -242,6 +242,30 @@ Zotero.ProxyPDF = new function () {
 										// itself at pdf
 										pdfURL = link.href.replace(/\/doi\/(?:epdf|reader)\//, '/doi/pdf/');
 									}
+									if (!pdfURL) {
+										// Ingenta Edify sites (Annual Reviews, the Microbiology
+										// Society): the PDF button is a form, not a link, and a
+										// plain request to its address returns the file.
+										// Supplements have the same form, so take the one whose
+										// item is this page.
+										let here = location.pathname.toLowerCase();
+										let nodes = document.querySelectorAll(
+											'form[action*="/deliver/fulltext/"], a[href*="/deliver/fulltext/"]'
+										);
+										for (let node of nodes) {
+											try {
+												let target = new URL(
+													node.getAttribute('action') || node.getAttribute('href'), location.href
+												);
+												let item = (target.searchParams.get('itemId') || '').toLowerCase();
+												if (/\.pdf$/i.test(target.pathname) && item == here) {
+													pdfURL = target.href;
+													break;
+												}
+											}
+											catch (e) {}
+										}
+									}
 								}
 								return {
 									pdfURL,
@@ -611,7 +635,7 @@ Zotero.ProxyPDF = new function () {
 	};
 
 	/**
-	 * Read citation_pdf_url from page HTML. Uses a regexp because the background context
+	 * Read citation_pdf_url from page HTML, or failing that the PDF form of an Ingenta Edify site. Uses a regexp because the background context
 	 * has no DOMParser in MV3.
 	 *
 	 * @param {String} html
@@ -629,6 +653,28 @@ Zotero.ProxyPDF = new function () {
 			try {
 				let url = new URL(this._decodeEntities(content.trim()), baseURL);
 				if (url.protocol == 'https:' || url.protocol == 'http:') return url.href;
+			}
+			catch (e) {}
+		}
+		// Ingenta Edify sites (Annual Reviews, the Microbiology Society) have no such tag: the
+		// PDF button is a form whose address returns the file. Supplements have the same form,
+		// so only the one whose item is this page counts.
+		let here;
+		try {
+			here = new URL(baseURL).pathname.toLowerCase();
+		}
+		catch (e) {
+			return null;
+		}
+		for (let m of html.matchAll(/<(?:form|a)\b[^>]*>/gi)) {
+			let target = this._getAttribute(m[0], 'action') || this._getAttribute(m[0], 'href');
+			if (!target || !target.includes('/deliver/fulltext/')) continue;
+			try {
+				let url = new URL(this._decodeEntities(target.trim()), baseURL);
+				let item = (url.searchParams.get('itemId') || '').toLowerCase();
+				if (/^https?:$/.test(url.protocol) && /\.pdf$/i.test(url.pathname) && item == here) {
+					return url.href;
+				}
 			}
 			catch (e) {}
 		}
