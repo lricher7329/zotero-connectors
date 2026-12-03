@@ -80,7 +80,33 @@ Zotero.HTTP = new function() {
 	 *     request succeeds, or rejected if the browser is offline or a non-2XX status response
 	 *     code is received (or a code not in options.successCodes if provided).
 	 */
+	/**
+	 * Whether a request would send a report to Zotero's servers (zotero.org/repo/report or
+	 * repo.zotero.org/repo/report)
+	 *
+	 * @param {String} method
+	 * @param {String} url
+	 * @return {Boolean}
+	 */
+	this.isZoteroReport = function (method, url) {
+		if (String(method).toUpperCase() != 'POST') return false;
+		try {
+			let { hostname, pathname } = new URL(url);
+			return /(^|\.)zotero\.org$/i.test(hostname) && /^\/repo\/report\/?$/.test(pathname);
+		}
+		catch (e) {
+			return false;
+		}
+	};
+
 	this.request = async function(method, url, options = {}) {
+		// Added to Zotero Connector on 2026-12-03: Offprint is a modified version, and
+		// Zotero's developers shouldn't receive error, debug or broken-translator reports
+		// from it. Whatever asks for one to be sent, it isn't.
+		if (Zotero.HTTP.isZoteroReport(method, url)) {
+			Zotero.debug(`HTTP: not sending a report to ${url}`);
+			throw new Error('Offprint does not send reports to zotero.org');
+		}
 		// Default options
 		options = Object.assign({
 			body: null,

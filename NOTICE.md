@@ -28,16 +28,20 @@ licence as the original. See [COPYING](COPYING). The original copyright notices 
 | 2026-12-03 | Version 1.0.0, Offprint's own numbering. Zotero Connector's version-gated migrations are compared with the Zotero Connector version a profile last ran, so they don't run again at every start | `build.sh`, `gulpfile.js`, `src/common/zotero.js` |
 | 2026-12-03 | The card shows the top of the first page of a held article's PDF. The file comes from Zotero on this computer (the plugin's `pdfFile` endpoint) and is drawn in the card by a bundled copy of PDF.js (`pdfjs-dist`, Apache-2.0, with its plain-JavaScript JBIG2 and OpenJPEG decoders; licences are copied beside it in `lib/pdfjs`). Pictures are kept for the browser session. A setting turns it off | `src/common/pagePanel/thumbnail.js`, `src/common/pagePanel/pagePanel.*`, `src/common/pagePanel.js`, `src/common/messages.js`, `src/common/zotero.js`, `src/common/preferences/preferences.html`, `src/messages.json`, `build.sh`, `package.json` |
 | 2026-12-03 | The remaining Zotero marks on the toolbar button are replaced: the item-type icons (steady icon off) carry Offprint's mark where Zotero's had the red Z, made at build time from Zotero's icons, which are unchanged in `icons/badged`; the plain and Zotero-not-running icons are Offprint's. The Google Docs message about a changed interface no longer sends people to the Zotero Forums | `scripts/offprint-toolbar-icons.py`, `icons/offprint-offline.svg`, `build.sh`, `src/browserExt/background.js`, `src/messages.json` |
+| 2026-12-03 | Translated strings name the extension Offprint: `scripts/offprint-locales.py` rewrites Zotero's translations at build time (they are unchanged in the Zotero submodule). Grammar around the name is not adjusted | `scripts/offprint-locales.py`, `build.sh` |
+| 2026-12-03 | No report goes to zotero.org. The Report Errors and debug output buttons copy the report to the clipboard, the setting for reporting broken site translators is removed, and any POST to zotero.org's report address is refused wherever it comes from. Whether to ask Zotero's server which Google Docs client to use still follows the old `reportTranslationFailure` preference | `src/common/http.js`, `src/common/errors_webkit.js`, `src/common/connector.js`, `src/common/preferences/preferences.*`, `src/messages.json` |
+| 2026-12-03 | The proxy PDF finder follows Wolters Kluwer journals to their new home at www.ovid.com/jnls, where the file is at the article's address under `/pdf/` and needs the title part of the address | `src/common/proxyPDF.js` |
 
 ## Before distributing a build
 
 The extension is named Offprint and uses its own icons. Still Zotero's, and to be dealt
 with before a build goes to anyone else:
 
-- Strings in languages other than English still say "Zotero Connector".
-- Error reports and broken-translator reports are still sent to zotero.org, and the
-  report message still sends people to the Zotero Forums. Zotero's developers should not
-  receive reports about a modified build.
+- Strings in languages other than English are Zotero's translations with the name
+  replaced, so the grammar around "Offprint" can be off, and a few inflected forms of
+  "Zotero Connector" remain.
+- The General and Advanced settings still link to Zotero's documentation and forums in
+  places.
 - The item-type icons are Zotero's artwork with Offprint's mark added.
 
 Anyone given a build must also be given this notice, the licence (`COPYING`) and the

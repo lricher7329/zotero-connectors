@@ -344,8 +344,8 @@
 		"message": "The following errors have occurred since Offprint was started:",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
-	"preferences_reportErrors_submit": {
-		"message": "Submit Report"
+	"preferences_reportErrors_copy": {
+		"message": "Copy Report"
 	},
 	"preferences_debugOutput": {
 		"message": "Debug Output Logging"
@@ -369,14 +369,14 @@
 	"preferences_debugOutput_clear": {
 		"message": "Clear Output"
 	},
-	"preferences_debugOutput_submit": {
-		"message": "Submit Output"
+	"preferences_debugOutput_copy": {
+		"message": "Copy Output"
 	},
 	"preferences_translators": {
 		"message": "Translators"
 	},
-	"preferences_translators_reportErrors": {
-		"message": "Report broken site translators to zotero.org"
+	"preferences_debugOutput_description_offprint": {
+		"message": "Debug output can help diagnose problems. Debug logging may slow down your browser, so leave it disabled unless you are asked for debug output."
 	},
 	"preferences_translators_reset": {
 		"message": "Reset Translators"
@@ -604,17 +604,12 @@
 		"message": "Enable Saving to Online Library"
 	},
 	
-	"reports_report_submitted": {
-		"message": "Your error report has been submitted.\n\nReport ID: $1\n\nPlease post a message to the Zotero Forums with this Report ID, a description of the problem, and any steps necessary to reproduce it.\n\nError reports are not reviewed unless referred to in the forums."
-	},
-	
-	"reports_debug_output_submitted": {
-		"message": "Your debug output has been submitted.\n\nThe Debug ID is $1."
+	"reports_copied": {
+		"message": "The report has been copied to the clipboard.\n\nOffprint is a modified version of Zotero Connector, so reports are not sent to Zotero and should not be posted on the Zotero Forums. Send it to whoever gave you this build, with a description of the problem and the steps that lead to it."
 	},
 
-	"reports_submission_failed": {
-		"message": "An error occurred submitting your report.\n\n$1\n\nPlease check your internet connection. If the problem persists, post a message to the Zotero Forums.",
-		"description": "$1 will be the error message sent to the Zotero servers"
+	"reports_copy_failed": {
+		"message": "The report could not be copied to the clipboard.\n\n$1"
 	},
 	
 	"integration_error_clientUpgrade": {

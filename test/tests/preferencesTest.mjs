@@ -125,65 +125,90 @@ describe('Preferences', function() {
 	});
 	
 	describe('Advanced', function() {	
-		it('submits an error report to Zotero.org', async function () {
-			var reportId = '1234567890';
-			
-			var message = await tab.run(async function(reportId) {
+		/**
+		 * Clicks a report button and says what was copied, what was shown and what was sent
+		 */
+		function copyReport(buttonID) {
+			return tab.run(async function (buttonID) {
+				let copied = null;
+				let request = sinon.stub(Zotero.HTTP, 'request').resolves({ responseText: '' });
+				let write = sinon.stub(navigator.clipboard, 'writeText').callsFake(async (text) => {
+					copied = text;
+				});
+				let deferred = Zotero.Promise.defer();
+				let confirm = sinon.stub(Zotero.ModalPrompt, 'confirm').callsFake((config) => {
+					deferred.resolve(config);
+					return { button: 0 };
+				});
 				try {
-					sinon.stub(Zotero.HTTP, 'request').resolves(
-						{responseText: `<?xml version="1.0" encoding="UTF-8"?><xml><reported reportID="${reportId}"/></xml>`}
-					);
-					var deferred = Zotero.Promise.defer();
-					sinon.stub(Zotero.ModalPrompt, 'confirm').callsFake((config) => {
-						deferred.resolve(config);
-						return {button: 0};
-					});
-					document.getElementById('advanced-button-report-errors').click();
-					return await deferred.promise.then(function(config) {
-						Zotero.ModalPrompt.confirm.restore();
-						return config.message;
-					});
-				} finally {
-					Zotero.HTTP.request.restore();
+					document.getElementById(buttonID).click();
+					let config = await deferred.promise;
+					return { copied, message: config.message, requests: request.callCount };
 				}
-			}, reportId);
-			
-			assert.include(message, reportId);
-		});
-		
-		it('submits a debug log to Zotero.org', async function () {
-			var debugId = '1234567890';
-			var testDebugLine = 'testDebugLine';
+				finally {
+					request.restore();
+					write.restore();
+					confirm.restore();
+				}
+			}, buttonID);
+		}
 
+		it('copies an error report and sends nothing to zotero.org', async function () {
+			let { copied, message, requests } = await copyReport('advanced-button-report-errors');
+			assert.include(copied, '"userAgent"');
+			assert.include(message, 'copied to the clipboard');
+			assert.include(message, 'not sent to Zotero');
+			assert.equal(requests, 0);
+		});
+
+		it('copies a debug log and sends nothing to zotero.org', async function () {
+			var testDebugLine = 'testDebugLine';
 			await tab.run(function(testDebugLine) {
 				document.getElementById('advanced-checkbox-enable-logging').click();
 				Zotero.debug(testDebugLine);
 				return Zotero_Preferences.refreshData();
 			}, testDebugLine);
-			var [message, debugLogBody] = await tab.run(async function(debugId) {
-				try {
-					sinon.stub(Zotero.HTTP, 'request').resolves(
-						{responseText: `<?xml version="1.0" encoding="UTF-8"?><xml><reported reportID="${debugId}"/></xml>`}
-					);
-					var deferred = Zotero.Promise.defer();
-					sinon.stub(Zotero.ModalPrompt, 'confirm').callsFake((config) => {
-						deferred.resolve(config);
-						return {button: 0};
-					});
-					document.getElementById('advanced-checkbox-enable-logging').click();
-					document.getElementById('advanced-button-submit-output').click();
-					return await deferred.promise.then(function(config) {
-						Zotero.ModalPrompt.confirm.restore();
-						document.getElementById('advanced-button-clear-output').click();
-						return [config.message, Zotero.HTTP.request.lastCall.args[2].body];
-					}).catch(e => ['error', e]);
-				} finally {
-					Zotero.HTTP.request.restore();
-				}
-			}, debugId);
-			
-			assert.include(message, `D${debugId}`);
-			assert.include(debugLogBody, testDebugLine);
+			let { copied, message, requests } = await copyReport('advanced-button-submit-output');
+			await tab.run(function () {
+				document.getElementById('advanced-checkbox-enable-logging').click();
+				document.getElementById('advanced-button-clear-output').click();
+			});
+			assert.include(copied, testDebugLine);
+			assert.include(message, 'copied to the clipboard');
+			assert.equal(requests, 0);
+		});
+
+		it('has no setting for reporting broken translators to zotero.org', async function () {
+			let checkbox = await tab.run(() => !!document.getElementById('advanced-checkbox-report-translator-failure'));
+			assert.isFalse(checkbox);
+		});
+
+		it('refuses to send any report to zotero.org, and nothing else', async function () {
+			let results = await background(async function () {
+				let is = Zotero.HTTP.isZoteroReport;
+				let refused = await Zotero.HTTP.request(
+					'POST', ZOTERO_CONFIG.REPOSITORY_URL + 'report', { body: 'id=1' }
+				).then(() => null, e => e.message);
+				return {
+					refused,
+					report: [
+						is('POST', 'https://repo.zotero.org/repo/report'),
+						is('post', 'https://repo.zotero.org/repo/report?debug=1'),
+						is('POST', 'https://www.zotero.org/repo/report'),
+					],
+					other: [
+						is('GET', 'https://repo.zotero.org/repo/report'),
+						is('POST', 'https://repo.zotero.org/repo/metadata?version=1'),
+						is('GET', 'https://repo.zotero.org/settings'),
+						is('POST', 'https://example.org/repo/report'),
+						is('POST', 'http://127.0.0.1:23119/connector/saveItems'),
+						is('POST', 'not a url'),
+					],
+				};
+			});
+			assert.include(results.refused, 'does not send reports');
+			assert.deepEqual(results.report, [true, true, true]);
+			assert.deepEqual(results.other, [false, false, false, false, false, false]);
 		});
 	});
 });
