@@ -107,42 +107,19 @@ Zotero.Errors = new function() {
 	}
 	
 	/**
-	 * Sends an error report to the server
-	 * NB: Runs on the prefs injected page on Safari
-	 * since responseXML or DOMParser are unavailable
-	 * in the global page
+	 * The error report as text: the errors logged, then the system information.
+	 *
+	 * Changed from Zotero Connector on 2026-12-03: the report is no longer sent to
+	 * zotero.org. Zotero's developers shouldn't receive reports about a modified build,
+	 * so it is handed back for the person to copy and send to whoever maintains theirs.
+	 *
+	 * @return {Promise<String>}
 	 */
-	this.sendErrorReport = async function() {
-		var info = await this.getSystemInfo();
-		var parts = {
-			error: "true",
-			errorData: (await this.getErrors()).join('\n'),
-			extraData: '',
-			diagnostic: info
-		};
-		
-		var body = '';
-		for (var key in parts) {
-			body += key + '=' + encodeURIComponent(parts[key]) + '&';
-		}
-		body = body.substr(0, body.length - 1);
-		let headers = {'Content-Type': 'application/x-www-form-urlencoded'};
-		let options = {body, headers};
-		var xmlhttp = await Zotero.HTTP.request("POST", "https://www.zotero.org/repo/report", options);
-		let responseXML;
-		try {
-			let parser = new DOMParser();
-			responseXML = parser.parseFromString(xmlhttp.responseText, "text/xml");
-		}
-		catch (e) {
-			throw new Error('Invalid response from repository');
-		}
-		var reported = responseXML.getElementsByTagName('reported');
-		if (reported.length != 1) {
-			throw new Error('Invalid response from repository');
-		}
-		return reported[0].getAttribute('reportID');
-	}
+	this.getErrorReport = async function () {
+		let info = await this.getSystemInfo();
+		let errors = (await this.getErrors()).join('\n');
+		return `${errors}\n\n${info}`;
+	};
 }
 
 if (typeof Zotero.Debug != "undefined") {

@@ -223,6 +223,10 @@ function copyResources {
 		fi
 	done
 	popd > /dev/null
+	# The translations are Zotero's and name the extension "Zotero Connector" (changed from
+	# Zotero Connector on 2026-12-03)
+	python3 "$CWD/scripts/offprint-locales.py" "$browser_builddir/_locales" \
+		|| { echo "Failed to rename the extension in the translated strings"; exit 1; }
 	
 	# Copy node_modules libs
 	mkdir "$browser_builddir/lib"

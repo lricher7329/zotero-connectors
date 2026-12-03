@@ -238,6 +238,36 @@ describe('ProxyPDF', function () {
 				null,
 			]);
 		});
+
+		it('follows the journals that moved to ovid.com', async function () {
+			let results = await background(function () {
+				let slug = '~the-revised-international-association-for-the-study-of-pain';
+				let path = '/jnls/pain/fulltext/10.1097/j.pain.0000000000001939';
+				let proxied = 'https://www-ovid-com.login.ezproxy.example.edu';
+				let link = `<a href="${proxied}${path.replace('/fulltext/', '/pdf/')}${slug}">Download PDF</a>`;
+				let other = '<a href="/jnls/pain/pdf/10.1097/j.pain.0000000000004077~another-paper">PDF</a>';
+				return [
+					// The page's own link, which has the title part the file needs
+					Zotero.ProxyPDF._getPDFURLFromHTML(link, proxied + path + slug),
+					// ...even when the page was reached without it
+					Zotero.ProxyPDF._getPDFURLFromHTML(other + link, proxied + path),
+					// No link (not signed in, or the page changed): built from the address
+					Zotero.ProxyPDF._getPDFURLFromHTML(other, 'https://www.ovid.com' + path.replace('/fulltext/', '/abstract/') + slug),
+					// Not an article page
+					Zotero.ProxyPDF._getPDFURLFromHTML(other, proxied + '/jnls/pain/toc/current'),
+					// Another site with /jnls/ in its addresses counts only with its own link
+					Zotero.ProxyPDF._getPDFURLFromHTML(other, 'https://journals.example.org' + path + slug),
+				];
+			});
+			let pdf = '/jnls/pain/pdf/10.1097/j.pain.0000000000001939~the-revised-international-association-for-the-study-of-pain';
+			assert.deepEqual(results, [
+				'https://www-ovid-com.login.ezproxy.example.edu' + pdf,
+				'https://www-ovid-com.login.ezproxy.example.edu' + pdf,
+				'https://www.ovid.com' + pdf,
+				null,
+				null,
+			]);
+		});
 	});
 
 	describe('resolve', function () {

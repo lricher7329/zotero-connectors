@@ -100,13 +100,13 @@
 						<p data-l10n-id="preferences_reportErrors_subtitle" data-l10n-client-name>The following errors have occurred since the Zotero Connector was started:</p>
 						<p><textarea id="advanced-textarea-errors" style="width:100%; height:10em;" readonly="true"></textarea></p>
 					</div>
-					<p><input type="button" id="advanced-button-report-errors" value="Submit Report" data-l10n-id="preferences_reportErrors_submit"/></p>
+					<p><input type="button" id="advanced-button-report-errors" value="Copy Report" data-l10n-id="preferences_reportErrors_copy"/></p>
 				</div>
 			</div>
 			<div class="group">
 				<div class="group-title" data-l10n-id="preferences_debugOutput">Debug Output Logging</div>
 				<div class="group-content">
-					<p data-l10n-id="preferences_debugOutput_description" data-l10n-client-name>Debug output can help Zotero developers diagnose problems. Debug logging may slow down your browser, so you should generally leave it disabled unless a Zotero developer requests debug output.</p>
+					<p data-l10n-id="preferences_debugOutput_description_offprint">Debug output can help diagnose problems. Debug logging may slow down your browser, so leave it disabled unless you are asked for debug output.</p>
 					<p>
 						<label><input type="checkbox" id="advanced-checkbox-enable-logging"/>&nbsp;<span data-l10n-id="preferences_debugOutput_enable">Enable Logging</span></label>
 						<label><input type="checkbox" id="advanced-checkbox-enable-at-startup"/>&nbsp;<span data-l10n-id="preferences_debugOutput_enableAtStartup">Enable at Startup</span></label>
@@ -117,7 +117,7 @@
 					<p>
 						<input type="button" id="advanced-button-view-output" value="View Output" data-l10n-id="preferences_debugOutput_view"/>
 						<input type="button" id="advanced-button-clear-output" value="Clear Output" data-l10n-id="preferences_debugOutput_clear"/>
-						<input type="button" id="advanced-button-submit-output" value="Submit Output" data-l10n-id="preferences_debugOutput_submit"/>
+						<input type="button" id="advanced-button-submit-output" value="Copy Output" data-l10n-id="preferences_debugOutput_copy"/>
 					</p>
 					<p><textarea id="advanced-textarea-debug" style="width:100%; height:10em; display:none" readonly="true"></textarea></p>
 				</div>
@@ -125,7 +125,7 @@
 			<div class="group">
 				<div class="group-title" data-l10n-id="preferences_translators">Translators</div>
 				<div class="group-content">
-					<label><input type="checkbox" id="advanced-checkbox-report-translator-failure"/> <span data-l10n-id="preferences_translators_reportErrors">Report broken site translators to zotero.org</span></label>
+					<!-- Changed from Zotero Connector on 2026-12-03: the option to report broken site translators to zotero.org is removed, and the reports are off -->
 					<p>
 						<input type="button" id="advanced-button-reset-translators" value="Reset Translators" data-l10n-id="preferences_translators_reset"/>
 						<!--BEGIN DEBUG-->

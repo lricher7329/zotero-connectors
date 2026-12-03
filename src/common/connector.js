@@ -355,28 +355,19 @@ Zotero.Connector_Debug = new function() {
 	}
 	
 	/**
-	 * Submit data to the server
+	 * The debug report as text: the errors logged, the system information and the debug
+	 * output.
+	 *
+	 * Changed from Zotero Connector on 2026-12-03: the report is no longer sent to
+	 * zotero.org; see Zotero.Errors.getErrorReport().
+	 *
+	 * @return {Promise<String>}
 	 */
-	this.submitReport = async function() {
+	this.getReport = async function () {
 		let body = await Zotero.Debug.get();
 		let sysInfo = JSON.parse(await Zotero.Errors.getSystemInfo());
 		let errors = (await Zotero.Errors.getErrors()).join('\n');
 		sysInfo.timestamp = new Date().toString();
-		body = `${errors}\n\n${JSON.stringify(sysInfo, null, 2)}\n\n${body}`;
-		let xmlhttp = await Zotero.HTTP.request("POST", ZOTERO_CONFIG.REPOSITORY_URL + "report?debug=1", {body});
-
-		let responseXML;
-		try {
-			let parser = new DOMParser();
-			responseXML = parser.parseFromString(xmlhttp.responseText, "text/xml");
-		}
-		catch (e) {
-			throw new Error('Invalid response from server');
-		}
-		var reported = responseXML.getElementsByTagName('reported');
-		if (reported.length != 1) {
-			throw new Error('The server returned an error. Please try again.');
-		}
-		return reported[0].getAttribute('reportID');
+		return `${errors}\n\n${JSON.stringify(sysInfo, null, 2)}\n\n${body}`;
 	};
 }

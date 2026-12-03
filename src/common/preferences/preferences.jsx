@@ -245,8 +245,6 @@ Zotero_Preferences.Advanced = {
 			function() { Zotero.Debug.setStore(this.checked); };
 		document.getElementById("advanced-checkbox-enable-at-startup").onchange =
 			function() { Zotero.Prefs.set('debug.store', this.checked); };
-		document.getElementById("advanced-checkbox-report-translator-failure").onchange =
-			function() { Zotero.Prefs.set('reportTranslationFailure', this.checked); };
 		document.getElementById("advanced-button-view-output").onclick = Zotero_Preferences.Advanced.viewDebugOutput;
 		document.getElementById("advanced-button-clear-output").onclick = Zotero_Preferences.Advanced.clearDebugOutput;
 		document.getElementById("advanced-button-submit-output").onclick = Zotero_Preferences.Advanced.submitDebugOutput;
@@ -296,9 +294,6 @@ Zotero_Preferences.Advanced = {
 		Zotero.Prefs.getAsync("debug.store").then(function(status) {
 			document.getElementById('advanced-checkbox-enable-at-startup').checked = !!status;
 		});
-		Zotero.Prefs.getAsync("reportTranslationFailure").then(function(status) {
-			document.getElementById('advanced-checkbox-report-translator-failure').checked = !!status;
-		});
 	},
 		
 	/**
@@ -323,11 +318,14 @@ Zotero_Preferences.Advanced = {
 	},
 
 	/**
-	 * Submits debug output to server.
+	 * Puts a report on the clipboard and says so. Reports aren't sent to zotero.org from
+	 * this modified version (changed from Zotero Connector on 2026-12-03).
+	 *
+	 * @param {HTMLElement} button
+	 * @param {Function} getReport - Returns the report's text
 	 */
-	submitDebugOutput: async function() {
-		var submitOutputButton = document.getElementById('advanced-button-submit-output');
-		toggleDisabled(submitOutputButton, true);
+	_copyReport: async function (button, getReport) {
+		toggleDisabled(button, true);
 
 		// We have to request permissions within a user gesture (even though we use this in Zotero.getSystemInfo())
 		// Safari doesn't support the management permission
@@ -338,58 +336,42 @@ Zotero_Preferences.Advanced = {
 				Zotero.debug(`Management permission request failed: ${e.message || e}`);
 			}
 		}
-		
+
 		try {
-			let reportID = await Zotero.Connector_Debug.submitReport();
-			let result = await Zotero.ModalPrompt.confirm({
-				message: Zotero.getString('reports_debug_output_submitted', 'D' + reportID).replace(/\n/g, '<br/>'),
+			let report = await getReport();
+			await navigator.clipboard.writeText(report);
+			await Zotero.ModalPrompt.confirm({
+				message: Zotero.getString('reports_copied').replace(/\n/g, '<br/>'),
 				button1Text: Zotero.getString('general_ok'),
-				button2Text: !Zotero.isSafari ? Zotero.getString("general_copyToClipboard") : "",
+				button2Text: "",
 			});
-			if (result.button == 2) {
-				navigator.clipboard.writeText('D' + reportID);
-			}
 		}
 		catch (e) {
-			alert(Zotero.getString("reports_submission_failed", e.message));
+			alert(Zotero.getString("reports_copy_failed", e.message));
 		}
 		finally {
-			toggleDisabled(submitOutputButton, false);
+			toggleDisabled(button, false);
 		}
 	},
 
 	/**
-	 * Submits an error report
+	 * Copies the debug output, with the errors and system information
 	 */
-	submitErrors: async function() {
-		var reportErrorsButton = document.getElementById('advanced-button-report-errors');
-		toggleDisabled(reportErrorsButton, true);
-		
-		// We have to request permissions within a user gesture (even though we use this in Zotero.getSystemInfo())
-		// Safari doesn't support the management permission
-		if (!Zotero.isDebug && !Zotero.isSafari) {
-			try {
-				await browser.permissions.request({permissions: ['management']});
-			} catch (e) {
-				Zotero.debug(`Management permission request failed: ${e.message || e}`);
-			}
-		}
-		
-		try {
-			var reportID = await Zotero.Errors.sendErrorReport();
-			let result = await Zotero.ModalPrompt.confirm({
-				message: Zotero.getString('reports_report_submitted', reportID).replace(/\n/g, '<br/>'),
-				button1Text: Zotero.getString('general_ok'),
-				button2Text: !Zotero.isSafari ? Zotero.getString("general_copyToClipboard") : "",
-			});
-			if (result.button == 2) {
-				navigator.clipboard.writeText(reportID);
-			}
-		} catch(e) {
-			alert(Zotero.getString("reports_submission_failed", e.message));
-		} finally {
-			toggleDisabled(reportErrorsButton, false);
-		}
+	submitDebugOutput: function () {
+		return Zotero_Preferences.Advanced._copyReport(
+			document.getElementById('advanced-button-submit-output'),
+			() => Zotero.Connector_Debug.getReport()
+		);
+	},
+
+	/**
+	 * Copies the error report
+	 */
+	submitErrors: function () {
+		return Zotero_Preferences.Advanced._copyReport(
+			document.getElementById('advanced-button-report-errors'),
+			() => Zotero.Errors.getErrorReport()
+		);
 	}
 };
 
