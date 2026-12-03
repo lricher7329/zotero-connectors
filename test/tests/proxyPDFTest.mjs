@@ -210,6 +210,36 @@ describe('ProxyPDF', function () {
 		});
 	});
 
+	describe('_getPDFURLFromHTML for Wolters Kluwer', function () {
+		it("gives the article's own address under /pdf/", async function () {
+			let results = await background(function () {
+				let path = '/greenjournal/fulltext/10.1097/aog.0000000000006432~effectiveness-of-ablation';
+				let pdfPath = path.replace('/fulltext/', '/pdf/');
+				let proxied = 'https://journals-lww-com.login.ezproxy.example.edu';
+				let link = `<a href="https://journals.example.org${pdfPath}">Download PDF</a>`;
+				let other = '<a href="/greenjournal/pdf/10.1097/aog.0000000000001111~another-paper">PDF</a>';
+				return [
+					// journals.lww.com through a proxy, with no link on the page
+					Zotero.ProxyPDF._getPDFURLFromHTML('<p>No link</p>', proxied + path),
+					Zotero.ProxyPDF._getPDFURLFromHTML('', proxied + path.replace('/fulltext/', '/abstract/')),
+					// Another host with the same layout counts only with its own PDF link
+					Zotero.ProxyPDF._getPDFURLFromHTML(link, 'https://journals.example.org' + path),
+					Zotero.ProxyPDF._getPDFURLFromHTML(other, 'https://journals.example.org' + path),
+					// Not an article page
+					Zotero.ProxyPDF._getPDFURLFromHTML(other, proxied + '/greenjournal/toc/current'),
+				];
+			});
+			let pdfPath = '/greenjournal/pdf/10.1097/aog.0000000000006432~effectiveness-of-ablation';
+			assert.deepEqual(results, [
+				'https://journals-lww-com.login.ezproxy.example.edu' + pdfPath,
+				'https://journals-lww-com.login.ezproxy.example.edu' + pdfPath,
+				'https://journals.example.org' + pdfPath,
+				null,
+				null,
+			]);
+		});
+	});
+
 	describe('resolve', function () {
 		const item = { DOI: '10.2337/diacare.8.5.491' };
 		const landing = 'https://journal.example.org/content/8/5/491';
