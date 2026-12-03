@@ -111,7 +111,13 @@ EXTENSION_SKIN_DIR="$SRCDIR/zotero/chrome/skin/default/zotero"
 ITEM_IMAGES="$EXTENSION_SKIN_DIR/item-type/16/light/*2x.svg"
 COLLECTION_IMAGES="$EXTENSION_SKIN_DIR/collection-tree/16/light/collection.svg \
 		$EXTENSION_SKIN_DIR/collection-tree/16/light/library.svg"
-TOOLBAR_IMAGES="$CWD/icons/z.svg $CWD/icons/offprint.svg `ls $CWD/icons/badged/* | grep -v '@2x' | grep -v 'dark.svg'`"
+# Item-type toolbar icons: Zotero's, with Offprint's mark in place of the Z (changed from
+# Zotero Connector on 2026-12-03). The copies are made by scripts/offprint-toolbar-icons.py.
+OFFPRINT_BADGED_DIR=`mktemp -d`
+trap 'rm -rf "$OFFPRINT_BADGED_DIR"' EXIT
+python3 "$CWD/scripts/offprint-toolbar-icons.py" "$CWD/icons/badged" "$OFFPRINT_BADGED_DIR" \
+	|| { echo "Failed to make the item-type toolbar icons"; exit 1; }
+TOOLBAR_IMAGES="$CWD/icons/offprint.svg $CWD/icons/offprint-offline.svg `ls $OFFPRINT_BADGED_DIR/* | grep -v '@2x' | grep -v 'dark.svg'`"
 NO_PROGRESS_WINDOW_TOOLBAR_IMAGES="$EXTENSION_SKIN_DIR/16/universal/cross.svg \
 	$EXTENSION_SKIN_DIR/16/universal/tick.svg \
 	$EXTENSION_SKIN_DIR/16/light/loading.svg"

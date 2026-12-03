@@ -27,8 +27,18 @@ licence as the original. See [COPYING](COPYING). The original copyright notices 
 | 2026-12-03 | A toolbar button update for a tab that has since closed is dropped quietly instead of being listed as an error ("No tab with id") | `src/browserExt/background.js` |
 | 2026-12-03 | Version 1.0.0, Offprint's own numbering. Zotero Connector's version-gated migrations are compared with the Zotero Connector version a profile last ran, so they don't run again at every start | `build.sh`, `gulpfile.js`, `src/common/zotero.js` |
 | 2026-12-03 | The card shows the top of the first page of a held article's PDF. The file comes from Zotero on this computer (the plugin's `pdfFile` endpoint) and is drawn in the card by a bundled copy of PDF.js (`pdfjs-dist`, Apache-2.0, with its plain-JavaScript JBIG2 and OpenJPEG decoders; licences are copied beside it in `lib/pdfjs`). Pictures are kept for the browser session. A setting turns it off | `src/common/pagePanel/thumbnail.js`, `src/common/pagePanel/pagePanel.*`, `src/common/pagePanel.js`, `src/common/messages.js`, `src/common/zotero.js`, `src/common/preferences/preferences.html`, `src/messages.json`, `build.sh`, `package.json` |
+| 2026-12-03 | The remaining Zotero marks on the toolbar button are replaced: the item-type icons (steady icon off) carry Offprint's mark where Zotero's had the red Z, made at build time from Zotero's icons, which are unchanged in `icons/badged`; the plain and Zotero-not-running icons are Offprint's. The Google Docs message about a changed interface no longer sends people to the Zotero Forums | `scripts/offprint-toolbar-icons.py`, `icons/offprint-offline.svg`, `build.sh`, `src/browserExt/background.js`, `src/messages.json` |
 
 ## Before distributing a build
 
-Builds from this repository still carry the Zotero name and icons. They are for the
-owner's own use until the extension is renamed and its icons replaced.
+The extension is named Offprint and uses its own icons. Still Zotero's, and to be dealt
+with before a build goes to anyone else:
+
+- Strings in languages other than English still say "Zotero Connector".
+- Error reports and broken-translator reports are still sent to zotero.org, and the
+  report message still sends people to the Zotero Forums. Zotero's developers should not
+  receive reports about a modified build.
+- The item-type icons are Zotero's artwork with Offprint's mark added.
+
+Anyone given a build must also be given this notice, the licence (`COPYING`) and the
+source, as the AGPL requires.
