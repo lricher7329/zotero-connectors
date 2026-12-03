@@ -1417,6 +1417,20 @@ Zotero.Connector_Browser = new function() {
 		}
 	}
 
+	// Modified from Zotero Connector (2026-12-03): a tab can close while its toolbar button is
+	// being updated, most often while Zotero is asked about the page. The browser then rejects
+	// the update with "No tab with id", which nothing waits for, so it was listed as an error
+	// against the extension. A closed tab has no button to update: drop that one rejection.
+	for (let method of ['setIcon', 'setTitle', 'setBadgeText', 'setBadgeBackgroundColor', 'enable', 'disable']) {
+		let original = browser.action[method];
+		if (typeof original != 'function') continue;
+		browser.action[method] = function (...args) {
+			return Promise.resolve().then(() => original.apply(browser.action, args)).catch((e) => {
+				if (!/No tab with id/i.test((e && e.message) || '')) throw e;
+			});
+		};
+	}
+
 	browser.action.onClicked.addListener(waitForInit(logListenerErrors(_browserAction)));
 	
 	browser.tabs.onRemoved.addListener(waitForInit(logListenerErrors(_clearInfoForTab)));

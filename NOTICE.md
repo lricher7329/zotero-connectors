@@ -24,6 +24,7 @@ licence as the original. See [COPYING](COPYING). The original copyright notices 
 | 2026-12-03 | NCBI hosts (PubMed, PubMed Central) are never sent through a proxy, even if one was associated with them earlier. The General settings pane gains a group for the card: show it, the steady toolbar icon, and clearing the sites where it was hidden | `src/common/proxy.js`, `src/common/preferences/preferences.html`, `src/common/preferences/preferences.jsx`, `src/messages.json` |
 | 2026-12-03 | The proxy PDF finder knows Wolters Kluwer journals (journals.lww.com), whose file is at the article's own address under `/pdf/` | `src/common/proxyPDF.js` |
 | 2026-12-03 | Renamed to **Offprint**, with its own icon (`icons/offprint.svg`): the extension's name, description, home page, settings titles, English strings that named the extension, the card's logo and the steady toolbar icon. "Zotero" still names the desktop app it saves to. Other languages' strings and the item-type toolbar icons (steady icon off) are Zotero's, unchanged | `src/browserExt/manifest*.json`, `src/messages.json`, `icons/*`, `src/common/images/offprint-*.png`, `build.sh`, `src/common/pagePanel.js`, `src/common/pagePanel/pagePanel.html`, `src/common/ui/ModalPrompt.jsx`, `src/common/api.js`, `src/common/preferences/*.html` |
+| 2026-12-03 | A toolbar button update for a tab that has since closed is dropped quietly instead of being listed as an error ("No tab with id") | `src/browserExt/background.js` |
 
 ## Before distributing a build
 
