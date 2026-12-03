@@ -192,7 +192,7 @@ describe('PagePanel', function () {
 		it('shows a tick for an article held with its PDF', async function () {
 			let { button } = await run({ answer: HELD, steps: [['updateToolbar', TAB]] });
 			assert.equal(button.text, '✓');
-			assert.equal(button.icon, 'images/toolbar/z.png');
+			assert.equal(button.icon, 'images/toolbar/offprint.png');
 			assert.equal(button.title, 'Save to Zotero (In Library, with PDF)');
 		});
 

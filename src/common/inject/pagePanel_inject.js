@@ -77,7 +77,7 @@
 			{
 				src: Zotero.getExtensionURL('pagePanel/pagePanel.html'),
 				id: 'zotero-page-panel-frame',
-				title: 'Zotero',
+				title: 'Offprint',
 			},
 			{
 				// The same corner as the save box, which takes its place while saving

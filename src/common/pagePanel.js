@@ -37,7 +37,7 @@ Zotero.PagePanel = new function () {
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-03 card-10';
+	const BUILD = '2026-12-03 card-11';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -110,9 +110,9 @@ Zotero.PagePanel = new function () {
 			browser.action.setIcon({
 				tabId: tab.id,
 				path: {
-					16: 'images/toolbar/z@16.png',
-					32: 'images/toolbar/z.png',
-					48: 'images/toolbar/z@48.png',
+					16: 'images/toolbar/offprint@16.png',
+					32: 'images/toolbar/offprint.png',
+					48: 'images/toolbar/offprint@48.png',
 				},
 			});
 		}

@@ -1,3 +1,10 @@
+# Offprint
+
+Offprint is a browser extension that saves articles and their PDFs to [Zotero](https://www.zotero.org/).
+It is a modified version of Zotero Connector, not affiliated with or endorsed by the Corporation
+for Digital Scholarship. See [NOTICE.md](NOTICE.md) for what was changed. The rest of this file is
+Zotero Connector's own README.
+
 # Zotero Connectors
 
 [![Build Status](https://travis-ci.org/zotero/zotero-connectors.svg?branch=master)](https://travis-ci.org/zotero/zotero-connectors)

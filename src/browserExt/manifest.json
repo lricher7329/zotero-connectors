@@ -1,5 +1,5 @@
 {
-	"name": "Zotero Connector",
+	"name": "Offprint",
 	"manifest_version": 2,
 	"version": "AUTOFILLED",
 	"description": "__MSG_extension_description__",
@@ -61,7 +61,7 @@
 		"itemSaver.js"
 	],
 	"content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'; frame-src 'self'",
-	"homepage_url": "https://www.zotero.org/",
+	"homepage_url": "https://github.com/lricher7329/zotero-connectors",
 	"icons": {
 		"16": "Icon-16.png",
 		"32": "Icon-32.png",
