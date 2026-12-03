@@ -118,6 +118,28 @@ describe('Connector_Browser', function() {
 		});
 	});
 	
+	describe('toolbar button of a closed tab', function () {
+		it('ignores an update for a tab that no longer exists, and nothing else', async function () {
+			let results = await background(async function () {
+				let outcome = async (promise) => {
+					try {
+						await promise;
+						return 'ok';
+					}
+					catch (e) {
+						return 'failed';
+					}
+				};
+				return [
+					await outcome(browser.action.setBadgeText({ tabId: 987654321, text: 'x' })),
+					await outcome(browser.action.setTitle({ tabId: 987654321, title: 'x' })),
+					await outcome(browser.action.setIcon({ path: 'images/no-such-file.png' })),
+				];
+			});
+			assert.deepEqual(results, ['ok', 'ok', 'failed']);
+		});
+	});
+
 	describe('_ensurePageResponds', function () {
 		// answers: what each ping gets, in order (false: no reply)
 		const run = (answers, hasTab = true) => background(async function (answers, hasTab) {

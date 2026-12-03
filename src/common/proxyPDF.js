@@ -266,6 +266,21 @@ Zotero.ProxyPDF = new function () {
 											catch (e) {}
 										}
 									}
+									if (!pdfURL) {
+										// Wolters Kluwer journals (journals.lww.com): the article is
+										// at /<journal>/fulltext/<DOI>~<title> (or /abstract/) and its
+										// file at the same address under /pdf/. The page's PDF button
+										// is a script, but its "Download PDF" link has that address.
+										let m = location.pathname.match(/^(\/[^/]+)\/(?:fulltext|abstract)(\/10\.\d{4,9}\/.+)$/i);
+										if (m) {
+											let expected = (m[1] + '/pdf' + m[2]).toLowerCase();
+											let own = Array.from(document.querySelectorAll('a[href*="/pdf/10."]')).find((a) => {
+												return new URL(a.href).pathname.toLowerCase() == expected;
+											});
+											let isLWW = /(^|[.-])journals[.-]lww[.-]com([.-]|$)/i.test(location.hostname);
+											if (own || isLWW) pdfURL = location.origin + m[1] + '/pdf' + m[2];
+										}
+									}
 								}
 								return {
 									pdfURL,
@@ -677,6 +692,36 @@ Zotero.ProxyPDF = new function () {
 				}
 			}
 			catch (e) {}
+		}
+		// Wolters Kluwer journals: the file is at the article's own address with /pdf/ in place
+		// of /fulltext/ or /abstract/. Taken from the page's "Download PDF" link, or built for
+		// journals.lww.com (directly or as a proxy-rewritten host) when the link isn't there.
+		let page;
+		try {
+			page = new URL(baseURL);
+		}
+		catch (e) {
+			return null;
+		}
+		let m = page.pathname.match(/^(\/[^/]+)\/(?:fulltext|abstract)(\/10\.\d{4,9}\/.+)$/i);
+		if (m) {
+			let expected = (m[1] + '/pdf' + m[2]).toLowerCase();
+			let linked = false;
+			for (let tag of html.matchAll(/<a\b[^>]*>/gi)) {
+				let href = this._getAttribute(tag[0], 'href');
+				if (!href || !href.includes('/pdf/10.')) continue;
+				try {
+					let url = new URL(this._decodeEntities(href.trim()), baseURL);
+					if (url.pathname.toLowerCase() == expected) {
+						linked = true;
+						break;
+					}
+				}
+				catch (e) {}
+			}
+			if (linked || /(^|[.-])journals[.-]lww[.-]com([.-]|$)/i.test(page.hostname)) {
+				return page.origin + m[1] + '/pdf' + m[2];
+			}
 		}
 		return null;
 	};

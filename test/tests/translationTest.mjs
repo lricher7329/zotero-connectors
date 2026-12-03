@@ -504,7 +504,7 @@ describe("Translation", function() {
 						var frame = await tab.page.waitForFrame(frame => frame.url().startsWith(frameURL));
 						var elem = await frame.waitForSelector('#zotero-modal-prompt');
 						var message = await elem.evaluate(node => node.textContent);
-						assert.include(message, 'The Zotero Connector was unable to communicate with the Zotero desktop application.');
+						assert.include(message, 'Offprint was unable to communicate with the Zotero desktop application.');
 					} finally {
 						await background(function() {
 							Zotero.Prefs.get.restore();

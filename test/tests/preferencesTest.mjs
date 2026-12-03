@@ -38,6 +38,44 @@ describe('Preferences', function() {
 	});
 	
 	describe('General', function() {
+		describe('Card on Article Pages', function () {
+			it('shows the card settings and clears the hidden sites', async function () {
+				await background(async function () {
+					await Zotero.Prefs.set('panel.hiddenHosts', ['example.org', 'example.com']);
+					await Zotero.Prefs.set('panel.steadyIcon', true);
+				});
+				await tab.navigate(getExtensionURL('preferences/preferences.html'));
+				await delay(400);
+				let read = () => tab.runInPage(function () {
+					let button = document.getElementById('general-button-panel-show-everywhere');
+					return {
+						enabled: document.getElementById('general-checkbox-panel-enabled').checked,
+						steady: document.getElementById('general-checkbox-panel-steadyIcon').checked,
+						hidden: document.getElementById('general-panel-hidden-count').textContent,
+						button: button.style.display != 'none',
+					};
+				});
+				assert.deepEqual(await read(), {
+					enabled: true, steady: true,
+					hidden: 'The card is hidden on 2 site(s): example.org, example.com', button: true,
+				});
+				await tab.runInPage(function () {
+					document.getElementById('general-button-panel-show-everywhere').click();
+					document.getElementById('general-checkbox-panel-steadyIcon').click();
+				});
+				await delay(200);
+				assert.deepEqual(await read(), {
+					enabled: true, steady: false, hidden: 'The card is not hidden on any site.', button: false,
+				});
+				let prefs = await background(async function () {
+					let result = [await Zotero.Prefs.getAsync('panel.hiddenHosts'), await Zotero.Prefs.getAsync('panel.steadyIcon')];
+					await Zotero.Prefs.set('panel.steadyIcon', true);
+					return result;
+				});
+				assert.deepEqual(prefs, [[], false]);
+			});
+		});
+
 		describe('Zotero Status', function() {
 			before(async function () {
 				await background(function() {

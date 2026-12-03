@@ -510,7 +510,11 @@ Zotero.Proxies = new function() {
 			/wikipedia\.org$/,
 			/^[^.]*$/,
 			/doubleclick\.net$/,
-			/^eutils.ncbi.nlm.nih.gov$/
+			/^eutils.ncbi.nlm.nih.gov$/,
+			// Modified from Zotero Connector (2026-12-03): PubMed, PubMed Central and the rest
+			// of NCBI are free to read, and an EZproxy that happens to pass them through got
+			// PubMed associated with it, sending every PubMed page via the library
+			/(^|\.)ncbi\.nlm\.nih\.gov$/
 		];
 		/**
 		 * Regular expression patterns of hosts that should always be proxied, regardless of whether

@@ -61,7 +61,7 @@
 	},
 
 	"extension_description": {
-		"message": "Save references to Zotero from your web browser"
+		"message": "Save articles and their PDFs to Zotero from your web browser. Modified from Zotero Connector."
 	},
 	"extension_defaultTitle": {
 		"message": "Save to Zotero"
@@ -109,7 +109,7 @@
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"browserAction_incompatibleVersion": {
-		"message": "$1 Connector $2 is incompatible with the running version of the $1 client$3. $1 Connector will continue to operate, but functionality that relies upon the $1 client may be unavailable.\n\nPlease ensure that you have installed the latest version of these components. See https://www.zotero.org/download for more details.",
+		"message": "Offprint $2 is incompatible with the running version of the $1 client$3. Offprint will continue to operate, but functionality that relies upon the $1 client may be unavailable.\n\nPlease ensure that you have installed the latest version of these components. See https://www.zotero.org/download for more details.",
 		"description": "$1 is the client name (e.g., Zotero); $2 is the Connector version; $3 is the client version in parentheses or an empty string"
 	},
 
@@ -117,7 +117,7 @@
 		"message": "Build Expired"
 	},
 	"expiredBetaBuild_message": {
-		"message": "This $1 Connector beta build has expired. Please download the latest version from zotero.org.",
+		"message": "This Offprint beta build has expired. Please get the latest build from where you got this one.",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"contentTypeHandler_addStyle": {
@@ -125,7 +125,7 @@
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"contentTypeHandler_import": {
-		"message": "Import items from $2 into $1?<br/><br/>You can manage automatic file importing in $1 Connector preferences.",
+		"message": "Import items from $2 into $1?<br/><br/>You can manage automatic file importing in Offprint settings.",
 		"description": "$1 is the client name (e.g., Zotero); $2 is a website hostname"
 	},
 	"contentTypeHandler_import_allow": {
@@ -270,7 +270,7 @@
 	},
 
 	"preferences_title": {
-		"message": "$1 Connector Preferences",
+		"message": "Offprint Settings",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"preferences_general": {
@@ -299,11 +299,11 @@
 		"message": "Save to Zotero.org"
 	},
 	"preferences_onlineLibrary_notAuthorized": {
-		"message": "$1 Connector is not currently authorized to save items to zotero.org. You will be prompted for authorization if you try to save items while $1 is not open.",
+		"message": "Offprint is not currently authorized to save items to zotero.org. You will be prompted for authorization if you try to save items while $1 is not open.",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"preferences_onlineLibrary_authorized": {
-		"message": "$1 Connector will save items to zotero.org as $2 when $1 is not open.",
+		"message": "Offprint will save items to zotero.org as $2 when $1 is not open.",
 		"description": "$1 is the client name (e.g., Zotero); $2 is a username"
 	},
 	"preferences_onlineLibrary_clearCredentials": {
@@ -341,7 +341,7 @@
 		"message": "No errors have been logged."
 	},
 	"preferences_reportErrors_subtitle": {
-		"message": "The following errors have occurred since the $1 Connector was started:",
+		"message": "The following errors have occurred since Offprint was started:",
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"preferences_reportErrors_submit": {
@@ -404,6 +404,27 @@
 	},
 	"preferences_proxyPDF_description": {
 		"message": "When a page you save, such as a PubMed record, has no PDF, the connector can look up the article's DOI and download the publisher's PDF through your library proxy. It uses your existing proxy sign-in and never sees your password."
+	},
+	"preferences_pagePanel": {
+		"message": "Card on Article Pages"
+	},
+	"preferences_pagePanel_description": {
+		"message": "On a page about one article, a card shows whether the article is in your library and whether it has its PDF. To find out, the connector asks Zotero on this computer; nothing is sent anywhere else."
+	},
+	"preferences_pagePanel_enabled": {
+		"message": "Show the card on article pages"
+	},
+	"preferences_pagePanel_steadyIcon": {
+		"message": "Keep one toolbar icon, with a badge when the article is in your library"
+	},
+	"preferences_pagePanel_showEverywhere": {
+		"message": "Show on All Sites Again"
+	},
+	"preferences_pagePanel_hiddenNone": {
+		"message": "The card is not hidden on any site."
+	},
+	"preferences_pagePanel_hiddenCount": {
+		"message": "The card is hidden on $1 site(s): $2"
 	},
 	"preferences_proxyPDF_enabled": {
 		"message": "Download publisher PDFs through the library proxy"
@@ -536,27 +557,27 @@
 	},
 	
 	"extensionIsDisabled": {
-		"message": "$1 Connector is not available on this page"
+		"message": "Offprint is not available on this page"
 	},
 	"extensionIsDisabled_fileURL": {
-		"message": "$1 Connector is not available on file URLs"
+		"message": "Offprint is not available on file URLs"
 	},
 	"extensionIsDisabled_extensionPage": {
-		"message": "$1 Connector is not available on extension pages"
+		"message": "Offprint is not available on extension pages"
 	},
 	
 	"appConnector": {
-		"message": "$1 Connector"
+		"message": "Offprint"
 	},
 	"upgradeApp": {
 		"message": "Upgrade $1"
 	},
 	
 	"firstRun_title": {
-		"message": "You’ve installed the $1 Connector!"
+		"message": "You’ve installed Offprint!"
 	},
 	"firstRun_text1": {
-		"message": "The $1 Connector enables you to <a href=\"$2\">save items to $1</a> from your browser in a single click."
+		"message": "Offprint enables you to <a href=\"$2\">save items to $1</a> from your browser in a single click."
 	},
 	"firstRun_text2": {
 		"message": "If you haven’t yet, <a href=\"$2\">download</a> the $1 application for the best experience."
@@ -570,7 +591,7 @@
 		"message": "Is $1 Running?"
 	},
 	"error_connection_save": {
-		"message": "The $1 was unable to communicate with the $2 desktop application. The Connector can save some pages directly to your $3 account, but for best results you should make sure $2 is open before attempting to save.",
+		"message": "$1 was unable to communicate with the $2 desktop application. Offprint can save some pages directly to your $3 account, but for best results you should make sure $2 is open before attempting to save.",
 		"description": "$1 will contain the localized string 'Zotero Connector'. $2 will contain the app name. $3 will contain the domain name."
 	},
 	"error_connection_downloadOrTroubleshoot": {
@@ -597,7 +618,7 @@
 		"message": "Web-based citing requires $1 or later."
 	},
 	"integration_error_connection": {
-		"message": "The $1 was unable to communicate with the $2 desktop application. $2 must be open to use web-based citing.",
+		"message": "$1 was unable to communicate with the $2 desktop application. $2 must be open to use web-based citing.",
 		"description": "$1 will be the localized string for the extension (e.g., Zotero Connector). $2 will be the app name (e.g., Zotero)."
 	},
 	
@@ -618,7 +639,7 @@
 		"description": "$1 is the client name (e.g., Zotero)"
 	},
 	"integration_googleDocs_uiChanged": {
-		"message": "Google Docs has changed in a way that affects Zotero integration. Please submit a <a href=\"https://www.zotero.org/support/reporting_problems\">Report ID</a> from the Zotero Connector on the <a href=\"https://forums.zotero.org\">Zotero Forums</a>."
+		"message": "Google Docs has changed in a way that affects Zotero integration. Please submit a <a href=\"https://www.zotero.org/support/reporting_problems\">Report ID</a> from Offprint on the <a href=\"https://forums.zotero.org\">Zotero Forums</a>."
 	},
 	"integration_googleDocs_unexpectedError": {
 		"message": "An unexpected error occurred while working with your document. Please try again. If the problem persists, restart your browser and $1.",
@@ -824,20 +845,20 @@
 		"message": "Open Extension Preferences"
 	},
 	"permissions_siteAccess_message_intro": {
-		"message": "<p>Zotero Connector requires permission to run on all websites to function properly.</p>"
+		"message": "<p>Offprint requires permission to run on all websites to function properly.</p>"
 	},
 	"permissions_siteAccess_message": {
 		"message": "<p>To enable this, change the \"Site Access\" setting to \"On all sites\" in the Extension Preferences page.</p>"
 	},
 	"permissions_siteAccess_message_safari_functionality": {
-		"message": "<p>For full Zotero Connector functionality, including updating of the save button for each webpage, more reliable saving, and proxy redirection, allow Zotero Connector to run on all websites.</p>"
+		"message": "<p>For full Offprint functionality, including updating of the save button for each webpage, more reliable saving, and proxy redirection, allow Offprint to run on all websites.</p>"
 	},
 	"permissions_siteAccess_message_safari": {
 		"message": "<p>To enable this, open Safari Settings, select <b>Websites</b> at the top, select <b>$1</b> in the sidebar, and change the <b>For other websites</b> option to <b>Allow</b>.</p>",
 		"description": "$1 is the connector name (e.g., Zotero Connector)"
 	},
 	"permissions_siteAccess_message_localhost_required": {
-		"message": "<p>To communicate with Zotero, Zotero Connector requires access to <b>127.0.0.1</b>, an address that refers to your own computer.</p>"
+		"message": "<p>To communicate with Zotero, Offprint requires access to <b>127.0.0.1</b>, an address that refers to your own computer.</p>"
 	},
 	"permissions_siteAccess_message_repo_required": {
 		"message": "<p>Access to <b>repo.zotero.org</b> is required to download translators when Zotero is unavailable.</p>"
@@ -861,7 +882,7 @@
 		"message": "<p>Safari may now ask whether to allow this access. Choose <b>Always Allow</b> to continue.</p>"
 	},
 	"permissions_siteAccess_message_allHosts_nativePrompt_safari": {
-		"message": "<p>For full Zotero Connector functionality, including updating of the save button for each webpage, more reliable saving, and proxy redirection, allow Zotero Connector to run on all websites by checking <b>Remember for other websites</b> in the same dialog.</p>",
+		"message": "<p>For full Offprint functionality, including updating of the save button for each webpage, more reliable saving, and proxy redirection, allow Offprint to run on all websites by checking <b>Remember for other websites</b> in the same dialog.</p>",
 		"description": "All-websites recommendation shown when Safari's own permission dialog is expected to follow"
 	},
 	"permissions_siteAccess_message_saveToServer": {
