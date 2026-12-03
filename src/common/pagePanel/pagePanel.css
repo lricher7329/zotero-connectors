@@ -206,30 +206,21 @@ html, body {
 	overflow-wrap: anywhere;
 }
 
-#tags:empty, #pending-tags:empty {
+#tags:empty {
 	display: none;
 }
 
-#tags span, #pending-tags span {
+#tags span {
 	display: inline-block;
 	margin: 0 4px 3px 0;
 	padding: 0 6px;
 	border-radius: 8px;
-	background: #eef2f8;
-}
-
-/* Tags chosen and not yet applied */
-#pending-tags {
-	margin-bottom: 4px;
-	overflow-wrap: anywhere;
-}
-
-#pending-tags span {
 	background: #dce8fb;
 	color: #1d4a94;
 }
 
-#pending-tags button {
+/* Takes the tag off the item */
+#tags button {
 	margin-left: 4px;
 	border: none;
 	background: none;
@@ -313,6 +304,7 @@ html, body {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+	min-height: 16px;
 }
 
 #filing-message {
@@ -322,20 +314,4 @@ html, body {
 
 #filing-message.ok {
 	color: #2e7d32;
-}
-
-#apply {
-	padding: 3px 12px;
-	border: 1px solid #2a5db0;
-	border-radius: 4px;
-	background: #2f6fd0;
-	color: #fff;
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
-}
-
-#apply:disabled {
-	opacity: 0.6;
-	cursor: default;
 }

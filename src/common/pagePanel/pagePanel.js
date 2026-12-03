@@ -43,9 +43,9 @@
 	let filing = null;
 	let filingFor = null;
 	let filingMessage = { text: '', ok: false };
-	// Tags picked in the tag box and not yet applied, and what the library offers for the
-	// text being typed
-	let pendingTags = [];
+	// Changes to the item are sent one at a time, in the order they were made
+	let filingQueue = Promise.resolve();
+	// What the library offers for the text being typed in the tag box
 	let suggestions = [];
 	let suggestionIndex = -1;
 	let suggestTimer = null;
@@ -309,6 +309,8 @@
 	}
 
 	function renderFiling() {
+		// Redrawn after every change: keep the list where the reader had scrolled it
+		let scrolled = el.collections.scrollTop;
 		el.collections.textContent = '';
 		if (!filing.collections.length) el.collections.textContent = getString('noCollections');
 		for (let collection of filing.collections) {
@@ -320,41 +322,57 @@
 			box.value = collection.key;
 			box.checked = collection.member;
 			box.disabled = !filing.canFile;
+			// A tick takes effect at once
+			box.addEventListener('change', () => applyFiling({
+				collections: Array.from(el.collections.querySelectorAll('input:checked'), other => other.value),
+			}));
 			label.append(box, collection.name);
 			el.collections.append(label);
 		}
+		el.collections.scrollTop = scrolled;
 		el.tags.textContent = '';
 		for (let tag of filing.tags) {
 			let chip = document.createElement('span');
 			chip.textContent = tag;
+			if (filing.canTag) {
+				let remove = document.createElement('button');
+				remove.type = 'button';
+				remove.textContent = '×';
+				remove.title = getString('removeTag', tag);
+				remove.addEventListener('click', () => applyFiling({ removeTags: [tag] }));
+				chip.append(remove);
+			}
 			el.tags.append(chip);
 		}
-		renderPendingTags();
 		renderSuggestions();
 		el.addTags.disabled = !filing.canTag;
-		el.apply.disabled = !filing.canFile && !filing.canTag;
 		if (!filing.canFile && !filingMessage.text) {
 			filingMessage = { text: filingError('scope_collections'), ok: false };
 		}
 	}
 
-	function renderPendingTags() {
-		el.pendingTags.textContent = '';
-		for (let tag of pendingTags) {
-			let chip = document.createElement('span');
-			chip.textContent = tag;
-			let remove = document.createElement('button');
-			remove.type = 'button';
-			remove.textContent = '×';
-			remove.title = getString('removeTag', tag);
-			remove.addEventListener('click', () => {
-				pendingTags = pendingTags.filter(other => other != tag);
-				renderPendingTags();
-				reportHeight();
-			});
-			chip.append(remove);
-			el.pendingTags.append(chip);
-		}
+	/**
+	 * Send one change to Zotero and draw what the item looks like afterwards
+	 *
+	 * @param {Object} change - { collections }, { addTags } or { removeTags }
+	 */
+	function applyFiling(change) {
+		filingQueue = filingQueue.then(async () => {
+			if (!filing) return;
+			let result = await Zotero.PagePanel.filing(filingFor, change);
+			if (!filing) return;
+			if (!result || result.error) {
+				filingMessage = { text: filingError((result && result.error) || 'unknown'), ok: false };
+			}
+			else {
+				filing = result;
+				filingMessage = { text: getString('applied'), ok: true };
+			}
+			// On a refusal this puts the ticks back as Zotero has them
+			renderFiling();
+			render();
+		}).catch(() => {});
+		return filingQueue;
 	}
 
 	function renderSuggestions() {
@@ -371,7 +389,7 @@
 			// mousedown, so the tag box keeps the focus
 			option.addEventListener('mousedown', (event) => {
 				event.preventDefault();
-				addPendingTag(tag);
+				addTag(tag);
 			});
 			el.suggestions.append(option);
 		});
@@ -388,16 +406,14 @@
 		return list.some(other => other.toLowerCase() == tag.toLowerCase());
 	}
 
-	function addPendingTag(tag) {
+	// A tag picked or typed goes on the item at once
+	function addTag(tag) {
 		tag = (tag || '').trim();
-		if (tag && filing && !hasTag(pendingTags, tag) && !hasTag(filing.tags, tag)) {
-			pendingTags.push(tag);
-		}
 		el.addTags.value = '';
 		clearSuggestions();
-		renderPendingTags();
 		renderSuggestions();
 		reportHeight();
+		if (tag && filing && !hasTag(filing.tags, tag)) applyFiling({ addTags: [tag] });
 	}
 
 	// Look the typed text up among the library's tags, a moment after the typing stops
@@ -406,7 +422,7 @@
 		let parts = el.addTags.value.split(',');
 		if (parts.length > 1) {
 			let rest = parts.pop();
-			parts.forEach(part => part.trim() && addPendingTag(part));
+			parts.forEach(part => part.trim() && addTag(part));
 			el.addTags.value = rest.replace(/^\s+/, '');
 		}
 		let text = el.addTags.value.trim();
@@ -421,7 +437,7 @@
 			let found = await Zotero.PagePanel.tagSearch(text).catch(() => []);
 			// The text has moved on, or the picker has closed
 			if (count != suggestCount || !filing) return;
-			suggestions = (found || []).filter(tag => !hasTag(pendingTags, tag) && !hasTag(filing.tags, tag));
+			suggestions = (found || []).filter(tag => !hasTag(filing.tags, tag));
 			suggestionIndex = -1;
 			renderSuggestions();
 			reportHeight();
@@ -439,18 +455,12 @@
 		}
 		else if (event.key == 'Enter') {
 			event.preventDefault();
-			if (suggestionIndex >= 0) addPendingTag(suggestions[suggestionIndex]);
-			else if (el.addTags.value.trim()) addPendingTag(el.addTags.value);
-			else applyFiling();
+			if (suggestionIndex >= 0) addTag(suggestions[suggestionIndex]);
+			else addTag(el.addTags.value);
 		}
 		else if (event.key == 'Escape' && suggestions.length) {
 			clearSuggestions();
 			renderSuggestions();
-			reportHeight();
-		}
-		else if (event.key == 'Backspace' && !el.addTags.value && pendingTags.length) {
-			pendingTags.pop();
-			renderPendingTags();
 			reportHeight();
 		}
 	}
@@ -466,7 +476,6 @@
 
 	async function openFiling() {
 		filingMessage = { text: '', ok: false };
-		pendingTags = [];
 		clearSuggestions();
 		let result = await Zotero.PagePanel.filing(panel.status.itemKey);
 		if (!result || result.error) {
@@ -478,33 +487,6 @@
 		filingFor = panel.status.itemKey;
 		panel.collapsed = false;
 		settingsOpen = false;
-		renderFiling();
-		render();
-	}
-
-	async function applyFiling() {
-		let change = {};
-		if (filing.canFile) {
-			change.collections = Array.from(el.collections.querySelectorAll('input:checked'), box => box.value);
-		}
-		// What was picked, and anything typed and not yet picked
-		let tags = pendingTags.slice();
-		for (let tag of el.addTags.value.split(',').map(tag => tag.trim()).filter(Boolean)) {
-			if (!hasTag(tags, tag)) tags.push(tag);
-		}
-		if (tags.length) change.addTags = tags;
-		el.apply.disabled = true;
-		let result = await Zotero.PagePanel.filing(filingFor, change);
-		if (!result || result.error) {
-			filingMessage = { text: filingError((result && result.error) || 'unknown'), ok: false };
-		}
-		else {
-			filing = result;
-			el.addTags.value = '';
-			pendingTags = [];
-			clearSuggestions();
-			filingMessage = { text: getString('applied'), ok: true };
-		}
 		renderFiling();
 		render();
 	}
@@ -525,8 +507,8 @@
 			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
 			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
 			['siteHidden', 'site-hidden'], ['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
-			['tags', 'tags'], ['addTags', 'add-tags'], ['pendingTags', 'pending-tags'],
-			['suggestions', 'tag-suggestions'], ['progress', 'progress'], ['filingMessage', 'filing-message'], ['apply', 'apply'],
+			['tags', 'tags'], ['addTags', 'add-tags'],
+			['suggestions', 'tag-suggestions'], ['progress', 'progress'], ['filingMessage', 'filing-message'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
@@ -534,7 +516,6 @@
 		el.openPDF.textContent = getString('openPDF');
 		el.filingToggle.textContent = getString('filing');
 		el.addTags.placeholder = getString('addTags');
-		el.apply.textContent = getString('apply');
 		el.gear.title = getString('settings');
 		el.autoPDF.nextElementSibling.textContent = getString('setting_autoPDF');
 		el.showCard.nextElementSibling.textContent = getString('setting_showCard');
@@ -571,7 +552,6 @@
 		});
 		el.saveAgain.addEventListener('click', save);
 		el.filingToggle.addEventListener('click', toggleFiling);
-		el.apply.addEventListener('click', applyFiling);
 		el.addTags.addEventListener('keydown', tagKey);
 		el.addTags.addEventListener('input', suggestTags);
 		// Ask Zotero directly, which needs no prompt from the browser and leaves no empty tab.

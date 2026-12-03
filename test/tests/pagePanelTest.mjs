@@ -465,9 +465,9 @@ describe('PagePanel', function () {
 				};
 				sinon.stub(Zotero.PagePanel, 'filing').callsFake(async (itemKey, change) => {
 					if (change) {
-						state.collections.forEach(c => { c.member = change.collections.includes(c.key); });
-						state.tags = state.tags.concat(change.addTags || []);
-						state.lastChange = change;
+						if (change.collections) state.collections.forEach(c => { c.member = change.collections.includes(c.key); });
+						state.tags = state.tags.concat(change.addTags || [])
+							.filter(tag => !(change.removeTags || []).includes(tag));
 					}
 					return JSON.parse(JSON.stringify(state));
 				});
@@ -481,7 +481,7 @@ describe('PagePanel', function () {
 						shown: !node.hidden && node.getClientRects().length > 0,
 						rows: Array.from(document.querySelectorAll('#collections label'),
 							label => [label.textContent, label.querySelector('input').checked, label.style.paddingLeft]),
-						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.textContent),
+						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.firstChild.textContent),
 						message: document.getElementById('filing-message').textContent,
 					};
 				};
@@ -492,23 +492,31 @@ describe('PagePanel', function () {
 				assert.deepEqual(picker.rows, [['Headache', false, '0px'], ['Cluster', true, '14px']]);
 				assert.deepEqual(picker.tags, ['autonomic']);
 
+				// Each change is made as it happens: a tick, a comma, Enter, a tag's x
 				await tab.runInPage(function () {
 					document.querySelector('#collections input[value="COLLHEAD"]').click();
-					document.getElementById('add-tags').value = 'rct, diabetes ';
-					document.getElementById('apply').click();
+					let box = document.getElementById('add-tags');
+					box.value = 'rct, diabetes ';
+					box.dispatchEvent(new Event('input'));
+					box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 				});
 				await tab.runInPage(wait);
 				picker = await tab.runInPage(read);
 				assert.deepEqual(picker.rows.map(row => row[1]), [true, true]);
 				assert.deepEqual(picker.tags, ['autonomic', 'rct', 'diabetes']);
 				assert.equal(picker.message, 'Saved.');
+
+				await tab.runInPage(() => document.querySelector('#tags span button').click());
+				await tab.runInPage(wait);
+				picker = await tab.runInPage(read);
+				assert.deepEqual(picker.tags, ['rct', 'diabetes']);
 			}
 			finally {
 				await background(() => Zotero.PagePanel.filing.restore());
 			}
 		});
 
-		it('finds tags as they are typed and adds the ones picked', async function () {
+		it('finds tags as they are typed and adds the one picked at once', async function () {
 			await background(function () {
 				let state = { collections: [], tags: ['Migraine'], canFile: true, canTag: true };
 				sinon.stub(Zotero.PagePanel, 'filing').callsFake(async (itemKey, change) => {
@@ -534,8 +542,7 @@ describe('PagePanel', function () {
 					return {
 						offered: Array.from(document.querySelectorAll('#tag-suggestions button'), b => b.textContent),
 						offeredShown: !document.getElementById('tag-suggestions').hidden,
-						pending: Array.from(document.querySelectorAll('#pending-tags span'), chip => chip.firstChild.textContent),
-						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.textContent),
+						tags: Array.from(document.querySelectorAll('#tags span'), chip => chip.firstChild.textContent),
 						box: document.getElementById('add-tags').value,
 					};
 				};
@@ -553,16 +560,11 @@ describe('PagePanel', function () {
 				await tab.runInPage(key, 'Enter');
 				await tab.runInPage(type, 'brand new');
 				await tab.runInPage(key, 'Enter');
-				picker = await tab.runInPage(read);
-				assert.deepEqual(picker.pending, ['migraine with aura', 'brand new']);
-				assert.isFalse(picker.offeredShown);
-				assert.equal(picker.box, '');
-
-				await tab.runInPage(() => document.getElementById('apply').click());
 				await tab.runInPage(wait);
 				picker = await tab.runInPage(read);
 				assert.deepEqual(picker.tags, ['Migraine', 'migraine with aura', 'brand new']);
-				assert.deepEqual(picker.pending, []);
+				assert.isFalse(picker.offeredShown);
+				assert.equal(picker.box, '');
 			}
 			finally {
 				await background(function () {

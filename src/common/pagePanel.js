@@ -37,7 +37,7 @@ Zotero.PagePanel = new function () {
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-03 card-9';
+	const BUILD = '2026-12-03 card-10';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -251,7 +251,7 @@ Zotero.PagePanel = new function () {
 	 * The collections and tags of an item in the library, and optionally a change to them
 	 *
 	 * @param {String} itemKey
-	 * @param {Object} [change] - { collections: [keys], addTags: [names] }; collections is the
+	 * @param {Object} [change] - { collections: [keys], addTags: [names], removeTags: [names] }; collections is the
 	 *     full set the item should be in afterwards
 	 * @return {Promise<Object>} { collections: [{ key, name, level, member }], tags, canFile,
 	 *     canTag }, or { error } with a reason
@@ -260,6 +260,7 @@ Zotero.PagePanel = new function () {
 		let data = { itemKey };
 		if (change && Array.isArray(change.collections)) data.collections = change.collections;
 		if (change && Array.isArray(change.addTags)) data.addTags = change.addTags;
+		if (change && Array.isArray(change.removeTags)) data.removeTags = change.removeTags;
 		try {
 			return await Zotero.Connector.callMethod('itemFiling', data);
 		}

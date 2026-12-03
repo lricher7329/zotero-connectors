@@ -741,10 +741,7 @@
 		"message": "Type to find or add a tag"
 	},
 	"pagePanel_removeTag": {
-		"message": "Don't add $1"
-	},
-	"pagePanel_apply": {
-		"message": "Apply"
+		"message": "Remove $1"
 	},
 	"pagePanel_applied": {
 		"message": "Saved."
