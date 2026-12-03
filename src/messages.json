@@ -405,6 +405,27 @@
 	"preferences_proxyPDF_description": {
 		"message": "When a page you save, such as a PubMed record, has no PDF, the connector can look up the article's DOI and download the publisher's PDF through your library proxy. It uses your existing proxy sign-in and never sees your password."
 	},
+	"preferences_pagePanel": {
+		"message": "Card on Article Pages"
+	},
+	"preferences_pagePanel_description": {
+		"message": "On a page about one article, a card shows whether the article is in your library and whether it has its PDF. To find out, the connector asks Zotero on this computer; nothing is sent anywhere else."
+	},
+	"preferences_pagePanel_enabled": {
+		"message": "Show the card on article pages"
+	},
+	"preferences_pagePanel_steadyIcon": {
+		"message": "Keep one toolbar icon, with a badge when the article is in your library"
+	},
+	"preferences_pagePanel_showEverywhere": {
+		"message": "Show on All Sites Again"
+	},
+	"preferences_pagePanel_hiddenNone": {
+		"message": "The card is not hidden on any site."
+	},
+	"preferences_pagePanel_hiddenCount": {
+		"message": "The card is hidden on $1 site(s): $2"
+	},
 	"preferences_proxyPDF_enabled": {
 		"message": "Download publisher PDFs through the library proxy"
 	},

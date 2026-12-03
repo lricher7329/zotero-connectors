@@ -42,6 +42,23 @@
 				<div class="group-title" data-l10n-id="preferences_zoteroStatus" data-l10n-client-name>Zotero Status</div>
 				<div class="group-content" id="client-status"></div>
 			</div>
+			<!-- Added to Zotero Connector on 2026-12-03: settings for the card on article pages -->
+			<div class="group" id="general-group-page-panel">
+				<div class="group-title" data-l10n-id="preferences_pagePanel">Card on Article Pages</div>
+				<div class="group-content">
+					<p data-l10n-id="preferences_pagePanel_description">On a page about one article, a card shows whether the article is in your library and whether it has its PDF. To find out, the connector asks Zotero on this computer; nothing is sent anywhere else.</p>
+					<p>
+						<label><input type="checkbox" id="general-checkbox-panel-enabled" data-pref="panel.enabled"/>&nbsp;<span data-l10n-id="preferences_pagePanel_enabled">Show the card on article pages</span></label>
+					</p>
+					<p>
+						<label><input type="checkbox" id="general-checkbox-panel-steadyIcon" data-pref="panel.steadyIcon"/>&nbsp;<span data-l10n-id="preferences_pagePanel_steadyIcon">Keep one toolbar icon, with a badge when the article is in your library</span></label>
+					</p>
+					<p>
+						<span id="general-panel-hidden-count"></span>
+						<input type="button" id="general-button-panel-show-everywhere" value="Show on All Sites Again" data-l10n-id="preferences_pagePanel_showEverywhere"/>
+					</p>
+				</div>
+			</div>
 			<div class="group">
 				<div class="group-title" data-l10n-id="preferences_saveToOnlineLibrary">Save to Zotero.org</div>
 				<div class="group-content">

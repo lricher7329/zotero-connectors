@@ -162,6 +162,27 @@ var Zotero_Preferences = {
 };
 
 Zotero_Preferences.General = {
+	/**
+	 * Added to Zotero Connector on 2026-12-03: the sites where the card on article pages was
+	 * hidden from its gear, and a button to show it on all of them again
+	 */
+	initPagePanel: async function () {
+		let count = document.getElementById('general-panel-hidden-count');
+		let button = document.getElementById('general-button-panel-show-everywhere');
+		let show = (hosts) => {
+			hosts = Array.isArray(hosts) ? hosts : [];
+			count.textContent = hosts.length
+				? Zotero.getString('preferences_pagePanel_hiddenCount', [hosts.length, hosts.join(', ')])
+				: Zotero.getString('preferences_pagePanel_hiddenNone');
+			button.style.display = hosts.length ? null : 'none';
+		};
+		button.onclick = function () {
+			Zotero.Prefs.set('panel.hiddenHosts', []);
+			show([]);
+		};
+		show(await Zotero.Prefs.getAsync('panel.hiddenHosts'));
+	},
+
 	init: function() {
 
 		let elem = document.getElementById('intercept-and-import');
@@ -172,6 +193,7 @@ Zotero_Preferences.General = {
 		ReactDOM.render(React.createElement(Zotero_Preferences.Components.ClientStatus, null),
 			document.getElementById("client-status"));
 		document.getElementById("general-button-clear-credentials").onclick = Zotero_Preferences.General.clearCredentials;
+		Zotero_Preferences.General.initPagePanel();
 
 		Zotero.API.getUserInfo().then(Zotero_Preferences.General.updateAuthorization);
 

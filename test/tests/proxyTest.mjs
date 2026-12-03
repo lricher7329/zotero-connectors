@@ -370,6 +370,23 @@ describe('Zotero.Proxy', function() {
 			assert.isNull(result.mapped);
 		});
 
+		it('never proxies PubMed, even when it was associated with a proxy before', async function() {
+			await setProxies([{
+				toProperScheme: 'https://%h.proxy.example.org/%p', toProxyScheme: 'https://proxy.example.org/login?qurl=%u',
+				id: 'p4', hosts: ['pubmed.ncbi.nlm.nih.gov'],
+			}]);
+			let result = await background(function() {
+				let proxy = Zotero.Proxies.proxies[0];
+				proxy.maybeAddHost({ url: 'https://pmc-ncbi-nlm-nih-gov.proxy.example.org/' });
+				return {
+					hosts: proxy.hosts.slice(),
+					url: proxy.toProxy('https://pubmed.ncbi.nlm.nih.gov/4053936/'),
+				};
+			});
+			assert.notInclude(result.hosts, 'pmc.ncbi.nlm.nih.gov');
+			assert.equal(result.url, 'https://pubmed.ncbi.nlm.nih.gov/4053936/');
+		});
+
 		it('remaps host from http proxy to https proxy when both match', async function() {
 			await setProxies([
 				{ toProperScheme: 'http://%h.proxy.example.org/%p', id: 'http', hosts: ['www.zotero.org'] },

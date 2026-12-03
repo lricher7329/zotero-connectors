@@ -21,6 +21,7 @@ licence as the original. See [COPYING](COPYING). The original copyright notices 
 | 2026-12-03 | Settings page restyled to match the card: its font, white panel, grey rules and blue buttons. Layout unchanged | `src/common/preferences/preferences.css` |
 | 2026-12-03 | Two sources of errors listed against the extension in chrome://extensions removed: a page script left behind by an extension reload or update now goes quiet instead of failing on every message, and the translator page's content security policy allows inline styles so parsing a page no longer reports each one (nothing a style could load is allowed) | `src/browserExt/messaging_inject.js`, `src/browserExt/translateHost/translateHost.html` |
 | 2026-12-03 | The proxy PDF finder reads the PDF form of Ingenta Edify sites (Annual Reviews), which have no `citation_pdf_url` tag and no PDF link | `src/common/proxyPDF.js` |
+| 2026-12-03 | NCBI hosts (PubMed, PubMed Central) are never sent through a proxy, even if one was associated with them earlier. The General settings pane gains a group for the card: show it, the steady toolbar icon, and clearing the sites where it was hidden | `src/common/proxy.js`, `src/common/preferences/preferences.html`, `src/common/preferences/preferences.jsx`, `src/messages.json` |
 
 ## Before distributing a build
 
