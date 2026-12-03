@@ -118,6 +118,45 @@ describe('Connector_Browser', function() {
 		});
 	});
 	
+	describe('migrate', function () {
+		it("runs Zotero Connector's old migrations once for a profile that needs them, never again as Offprint", async function () {
+			let results = await background(async function () {
+				let run = async function (prefs) {
+					let set = {};
+					let stubs = [
+						sinon.stub(Zotero.Prefs, 'get').callsFake((name) => {
+							if (name == 'migration.resetTranslators') return true;
+							return prefs[name];
+						}),
+						sinon.stub(Zotero.Prefs, 'set').callsFake((name, value) => { set[name] = value; }),
+					];
+					try {
+						await Zotero.migrate();
+					}
+					finally {
+						stubs.forEach(stub => stub.restore());
+					}
+					return set;
+				};
+				return {
+					version: Zotero.version,
+					old: await run({ lastVersion: '5.0.80' }),
+					dev: await run({ lastVersion: '4.999.0' }),
+					fresh: await run({}),
+					offprint: await run({ lastVersion: '1.0.0', 'migration.offprint': true }),
+				};
+			});
+			let done = { lastVersion: results.version, 'migration.offprint': true };
+			assert.equal(results.version, '1.0.0');
+			assert.deepEqual(results.old, Object.assign({
+				firstUse: false, 'integration.googleDocs.useGoogleDocsAPI': false,
+			}, done));
+			assert.deepEqual(results.dev, done);
+			assert.deepEqual(results.fresh, done);
+			assert.deepEqual(results.offprint, done);
+		});
+	});
+
 	describe('toolbar button of a closed tab', function () {
 		it('ignores an update for a tab that no longer exists, and nothing else', async function () {
 			let results = await background(async function () {

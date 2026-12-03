@@ -104,11 +104,23 @@ var Zotero = global.Zotero = new function() {
 	this.Promise = Promise;
 	
 	this.migrate = async function() {
-		let lastVersion = Zotero.Prefs.get('lastVersion') || Zotero.version;
-		if (Zotero.Utilities.semverCompare(lastVersion, Zotero.version) > 0) {
-			Zotero.debug(`Zotero.migrate: implausible stored lastVersion ${lastVersion} `
-				+ `> ${Zotero.version}; resetting for migration evaluation`);
-			lastVersion = "5.0.100";
+		// Modified from Zotero Connector (2026-12-03): Offprint numbers its versions from 1.0.0,
+		// below every threshold in this function, which are Zotero Connector's 5.0.x. Compared
+		// with Offprint's own version they would all run again at every start. So they are
+		// compared with the Zotero Connector version this profile last ran: the stored
+		// lastVersion on the first Offprint start, and after that (or on a fresh install, or
+		// coming from a development build) the version Offprint was forked from, past them all.
+		const FORK_BASE = "5.0.999";
+		let stored = Zotero.Prefs.get('lastVersion');
+		let hasRunOffprint = false;
+		try {
+			hasRunOffprint = !!Zotero.Prefs.get('migration.offprint');
+		}
+		catch (e) {}
+		let lastVersion = stored;
+		if (hasRunOffprint || !stored || stored == "4.999.0"
+				|| Zotero.Utilities.semverCompare(stored, FORK_BASE) > 0) {
+			lastVersion = FORK_BASE;
 		}
 		// Skip first-use dialog for existing users when enabled for non-Firefox browsers
 		if (Zotero.Utilities.semverCompare(lastVersion, "5.0.87") < 0 && !this.isFirefox) {
@@ -153,6 +165,7 @@ var Zotero = global.Zotero = new function() {
 			}
 		}
 		Zotero.Prefs.set('lastVersion', Zotero.version);
+		Zotero.Prefs.set('migration.offprint', true);
 	};
 
 	/**

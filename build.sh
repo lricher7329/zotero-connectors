@@ -85,7 +85,7 @@ elif [[ $BUILD_BROWSER_EXT -eq 0 ]]; then
 fi
 
 if [ -z $VERSION ]; then
-	VERSION="4.999.0"
+	VERSION="1.0.0"
 fi
 
 if [ -z "$BUILD_DIR" ]; then
