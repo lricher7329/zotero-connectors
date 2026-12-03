@@ -22,6 +22,7 @@
 	***** END LICENSE BLOCK *****
 */
 
+import { readFileSync } from 'fs';
 import { Tab, background, getExtensionURL } from '../support/utils.mjs';
 
 const TAB = { id: 7, url: 'https://www.nejm.org/doi/full/10.1056/NEJMoa0900854' };
@@ -299,6 +300,38 @@ describe('PagePanel', function () {
 			assert.equal(results[0], false);
 		});
 
+		it('gets a PDF from Zotero for the card to draw, or nothing', async function () {
+			let { results, calls } = await run({
+				steps: [['getPDFFile', 'PDFKEY01'], ['getPDFFile', '../secret']],
+			});
+			// The stubbed answer has no file in it
+			assert.deepEqual(results, [null, null]);
+			assert.deepEqual(calls, [['pdfFile', { pdfKey: 'PDFKEY01' }]]);
+			({ results } = await run({ failStatus: 404, steps: [['getPDFFile', 'PDFKEY01']] }));
+			assert.deepEqual(results, [null]);
+		});
+
+		it('keeps the pictures the card has drawn, up to a limit', async function () {
+			const JPEG = 'data:image/jpeg;base64,AAAA';
+			let key = n => 'THUMB' + String(n).padStart(3, '0');
+			let steps = [
+				['getThumbnail', key(0)],
+				['setThumbnail', key(0), JPEG + '0'],
+				['getThumbnail', key(0)],
+				// Not a picture, not a key, too large
+				['setThumbnail', key(1), 'data:text/html;base64,AAAA'],
+				['setThumbnail', 'nokey', JPEG],
+				['setThumbnail', key(1), JPEG + 'A'.repeat(400000)],
+				['getThumbnail', key(1)],
+			];
+			for (let n = 1; n <= 40; n++) steps.push(['setThumbnail', key(n), JPEG + n]);
+			steps.push(['getThumbnail', key(0)], ['getThumbnail', key(1)], ['getThumbnail', key(40)]);
+			let { results } = await run({ steps });
+			assert.deepEqual(results.slice(0, 7), [null, true, JPEG + '0', false, false, false, null]);
+			// The oldest made way for the fortieth
+			assert.deepEqual(results.slice(-3), [null, JPEG + '1', JPEG + '40']);
+		});
+
 		it('reads and changes an item\'s collections and tags through Zotero', async function () {
 			let { calls } = await run({
 				steps: [
@@ -352,16 +385,20 @@ describe('PagePanel', function () {
 		/**
 		 * Loads the card with a given panel and says what it shows
 		 */
-		async function show(status, panel = {}) {
-			await background(function (panel) {
+		async function show(status, panel = {}, pdf = {}, inspect = null) {
+			await background(function (panel, pdf) {
 				sinon.stub(Zotero.PagePanel, 'getPanel').resolves(panel);
 				sinon.stub(Zotero.PagePanel, 'resize').resolves();
-			}, Object.assign({ show: true, hasProxy: true, collapsed: false, status }, panel));
+				// No picture of the PDF unless a test gives one
+				sinon.stub(Zotero.PagePanel, 'getThumbnail').resolves(pdf.kept || null);
+				sinon.stub(Zotero.PagePanel, 'getPDFFile').resolves(pdf.file || null);
+				sinon.stub(Zotero.PagePanel, 'setThumbnail').resolves(true);
+			}, Object.assign({ show: true, hasProxy: true, collapsed: false, status }, panel), pdf);
 			try {
 				let url = getExtensionURL('pagePanel/pagePanel.html');
 				if (tab.page) await tab.navigate(url);
 				else await tab.init(url);
-				return await tab.runInPage(async function () {
+				let card = await tab.runInPage(async function () {
 					await Zotero.initDeferred.promise;
 					let shown = id => {
 						let node = document.getElementById(id);
@@ -382,13 +419,45 @@ describe('PagePanel', function () {
 						publisher: shown('publisher'),
 					};
 				});
+				// Anything that needs the stubs still in place is looked at here
+				return inspect ? await inspect() : card;
 			}
 			finally {
-				await background(function () {
+				lastThumbnailCalls = await background(function () {
+					let calls = {
+						file: Zotero.PagePanel.getPDFFile.args.map(a => a[0]),
+						kept: Zotero.PagePanel.setThumbnail.args.map(a => [a[0], String(a[1]).slice(0, 23)]),
+					};
 					Zotero.PagePanel.getPanel.restore();
 					Zotero.PagePanel.resize.restore();
+					Zotero.PagePanel.getThumbnail.restore();
+					Zotero.PagePanel.getPDFFile.restore();
+					Zotero.PagePanel.setThumbnail.restore();
+					return calls;
 				});
 			}
+		}
+		let lastThumbnailCalls;
+
+		/**
+		 * Waits for the card's picture of the PDF, and says what it is
+		 */
+		function picture(wait = 15000) {
+			return tab.runInPage(async function (wait) {
+				let link = document.getElementById('thumbnail');
+				let img = link.firstElementChild;
+				let until = Date.now() + wait;
+				while (Date.now() < until && !(img.complete && img.naturalWidth)) {
+					await new Promise(resolve => setTimeout(resolve, 100));
+				}
+				return {
+					shown: !link.hidden && link.getClientRects().length > 0,
+					href: link.getAttribute('href'),
+					width: img.naturalWidth,
+					height: img.naturalHeight,
+					type: (img.src || '').slice(0, 23),
+				};
+			}, wait);
 		}
 
 		after(async function () {
@@ -414,6 +483,40 @@ describe('PagePanel', function () {
 			assert.equal(card.open, 'zotero://select/library/items/ABCD1234');
 			assert.isTrue(card.saveAgain);
 			assert.isFalse(card.settings);
+		});
+
+		it('draws the first page of the PDF, and keeps the picture', async function () {
+			this.timeout(30000);
+			let file = readFileSync(
+				new URL('../../src/zotero/test/tests/data/recognizePDF_test_title.pdf', import.meta.url)
+			).toString('base64');
+			let seen = await show(Object.assign({}, STATUS, HELD), {}, { file }, () => picture());
+			assert.isTrue(seen.shown);
+			assert.equal(seen.width, 480);
+			assert.isAbove(seen.height, 300);
+			assert.equal(seen.type, 'data:image/jpeg;base64,');
+			assert.equal(seen.href, 'zotero://open-pdf/library/items/PDFKEY01');
+			assert.deepEqual(lastThumbnailCalls.file, ['PDFKEY01']);
+			assert.deepEqual(lastThumbnailCalls.kept, [['PDFKEY01', 'data:image/jpeg;base64,']]);
+		});
+
+		it('shows a kept picture without asking Zotero for the PDF again', async function () {
+			const KEPT = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////'
+				+ '////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+			let seen = await show(Object.assign({}, STATUS, HELD), {}, { kept: KEPT }, () => picture(3000));
+			assert.isTrue(seen.shown);
+			assert.deepEqual(lastThumbnailCalls.file, []);
+		});
+
+		it('shows no picture when Zotero has no file to give, or the setting is off', async function () {
+			let quick = () => picture(500);
+			assert.isFalse((await show(Object.assign({}, STATUS, HELD), {}, {}, quick)).shown);
+			assert.isFalse((await show(
+				Object.assign({}, STATUS, HELD), { thumbnail: false }, { kept: 'data:image/jpeg;base64,AAAA' }, quick
+			)).shown);
+			assert.isFalse((await show(
+				Object.assign({}, STATUS, HELD, { hasPDF: false, pdfKey: null }), {}, {}, quick
+			)).shown);
 		});
 
 		it('offers the PDF for an article held without one', async function () {

@@ -32,5 +32,8 @@
   "scripts": {
     "test": "mocha",
     "update-single-file": "scripts/update-single-file"
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.5.438"
   }
 }

@@ -56,6 +56,8 @@
 	let saveRows = new Map();
 	// Open the collection picker once a newly saved article turns up in the library
 	let fileAfterSave = false;
+	// PDF key -> the picture of its first page, or null while it is drawn or when it can't be
+	let thumbnails = new Map();
 	const SUGGEST_DELAY = 150;
 	// A save that says nothing for this long is taken to be over
 	const SAVE_QUIET_TIME = 90 * 1000;
@@ -138,6 +140,13 @@
 		let canOpenPDF = openIsPrimary && !!status.pdfKey;
 		el.openPDF.hidden = !canOpenPDF;
 		if (canOpenPDF) el.openPDF.href = 'zotero://open-pdf/library/items/' + status.pdfKey;
+		let picture = canOpenPDF && panel.thumbnail !== false && thumbnail(status.pdfKey);
+		el.thumbnail.hidden = !picture;
+		if (picture) {
+			el.thumbnail.href = el.openPDF.href;
+			el.thumbnail.title = getString('openPDF');
+			if (el.thumbnail.firstElementChild.src != picture) el.thumbnail.firstElementChild.src = picture;
+		}
 		el.open.hidden = !view.canOpen;
 		el.open.classList.toggle('primary', openIsPrimary && !canOpenPDF);
 		el.open.textContent = getString(canOpenPDF ? 'showInLibrary' : 'openInZotero');
@@ -156,6 +165,32 @@
 		el.publisherProxy.hidden = !(status.doi && panel.hasProxy);
 		el.publisher.hidden = !status.doi;
 		reportHeight();
+	}
+
+	/**
+	 * The picture of a PDF's first page if there is one yet. The first call for a PDF starts
+	 * getting it: from this browser session's store, or drawn from the file in Zotero.
+	 */
+	function thumbnail(pdfKey) {
+		if (!thumbnails.has(pdfKey)) {
+			thumbnails.set(pdfKey, null);
+			loadThumbnail(pdfKey).then((picture) => {
+				if (!picture) return;
+				thumbnails.set(pdfKey, picture);
+				if (panel && panel.status.pdfKey == pdfKey) render();
+			}).catch(() => {});
+		}
+		return thumbnails.get(pdfKey);
+	}
+
+	async function loadThumbnail(pdfKey) {
+		let picture = await Zotero.PagePanel.getThumbnail(pdfKey);
+		if (picture) return picture;
+		let file = await Zotero.PagePanel.getPDFFile(pdfKey);
+		if (!file) return null;
+		picture = await Zotero.PagePanelThumbnail.render(file);
+		Zotero.PagePanel.setThumbnail(pdfKey, picture);
+		return picture;
 	}
 
 	function reportHeight() {
@@ -504,7 +539,7 @@
 			['card', 'card'], ['status', 'status'], ['collapse', 'collapse'], ['close', 'close'],
 			['title', 'title'], ['detail', 'detail'], ['primary', 'primary'], ['open', 'open'],
 			['saveAgain', 'save-again'], ['publisherProxy', 'publisher-proxy'], ['publisher', 'publisher'],
-			['openPDF', 'open-pdf'], ['gear', 'gear'], ['settings', 'settings'],
+			['openPDF', 'open-pdf'], ['thumbnail', 'thumbnail'], ['gear', 'gear'], ['settings', 'settings'],
 			['autoPDF', 'setting-autoPDF'], ['showCard', 'setting-showCard'], ['allSettings', 'all-settings'],
 			['siteHidden', 'site-hidden'], ['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
 			['tags', 'tags'], ['addTags', 'add-tags'],
@@ -556,7 +591,9 @@
 		el.addTags.addEventListener('input', suggestTags);
 		// Ask Zotero directly, which needs no prompt from the browser and leaves no empty tab.
 		// The links' own zotero:// addresses are the fallback for an older plugin.
-		for (let [link, what, key] of [[el.openPDF, 'pdf', 'pdfKey'], [el.open, 'item', 'itemKey']]) {
+		for (let [link, what, key] of [
+			[el.openPDF, 'pdf', 'pdfKey'], [el.thumbnail, 'pdf', 'pdfKey'], [el.open, 'item', 'itemKey'],
+		]) {
 			link.addEventListener('click', async (event) => {
 				event.preventDefault();
 				if (!(await Zotero.PagePanel.openInZotero(what, panel.status[key]))) {

@@ -76,6 +76,27 @@ html, body {
 	display: none;
 }
 
+/* The top of the PDF's first page: enough to recognise the paper by */
+#thumbnail {
+	display: block;
+	height: 128px;
+	margin-bottom: 8px;
+	border: 1px solid #d6d6d6;
+	border-radius: 4px;
+	background: #fff;
+	overflow: hidden;
+	cursor: pointer;
+}
+
+#thumbnail[hidden] {
+	display: none;
+}
+
+#thumbnail img {
+	display: block;
+	width: 100%;
+}
+
 #detail {
 	margin-bottom: 6px;
 	font-size: 12px;

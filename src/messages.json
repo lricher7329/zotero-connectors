@@ -417,6 +417,9 @@
 	"preferences_pagePanel_steadyIcon": {
 		"message": "Keep one toolbar icon, with a badge when the article is in your library"
 	},
+	"preferences_pagePanel_thumbnail": {
+		"message": "Show the first page of the PDF on the card"
+	},
 	"preferences_pagePanel_showEverywhere": {
 		"message": "Show on All Sites Again"
 	},
