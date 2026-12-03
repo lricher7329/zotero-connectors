@@ -327,6 +327,15 @@ var MESSAGES = {
 		tagSearch: {
 			background: {minArgs: 1}
 		},
+		getThumbnail: {
+			background: {minArgs: 1}
+		},
+		setThumbnail: {
+			background: {minArgs: 2}
+		},
+		getPDFFile: {
+			background: {minArgs: 1}
+		},
 		openInZotero: {
 			background: {minArgs: 2}
 		},

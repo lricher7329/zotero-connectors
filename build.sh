@@ -230,6 +230,19 @@ function copyResources {
 	cp "$NODE_MODULES_DIR/prop-types/prop-types.min.js" "$browser_builddir/lib/prop-types.js"
 	cp "$NODE_MODULES_DIR/dompurify/dist/purify.min.js" "$browser_builddir/lib/dompurify.js"
 	cp "$NODE_MODULES_DIR/react-dom-factories/index.js" "$browser_builddir/lib/react-dom-factories.js"
+	# PDF.js, for the first-page picture on the card (added to Zotero Connector on 2026-12-03).
+	# The two decoders are the plain JavaScript ones, used because extension pages run
+	# without WebAssembly.
+	mkdir -p "$browser_builddir/lib/pdfjs/wasm"
+	cp "$NODE_MODULES_DIR/pdfjs-dist/build/pdf.min.mjs" \
+	  "$NODE_MODULES_DIR/pdfjs-dist/build/pdf.worker.min.mjs" \
+	  "$NODE_MODULES_DIR/pdfjs-dist/LICENSE" \
+		"$browser_builddir/lib/pdfjs"
+	cp "$NODE_MODULES_DIR/pdfjs-dist/wasm/jbig2_nowasm_fallback.js" \
+	  "$NODE_MODULES_DIR/pdfjs-dist/wasm/openjpeg_nowasm_fallback.js" \
+	  "$NODE_MODULES_DIR/pdfjs-dist/wasm/"LICENSE_*JBIG2 \
+	  "$NODE_MODULES_DIR/pdfjs-dist/wasm/"LICENSE_*OPENJPEG \
+		"$browser_builddir/lib/pdfjs/wasm"
 	
 	# Remove .jsx files - we'll deal with those in gulp
 	find "$browser_builddir" -type f -name "*.jsx" -delete

@@ -37,7 +37,7 @@ Zotero.PagePanel = new function () {
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-03 card-11';
+	const BUILD = '2026-12-03 card-12';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -45,8 +45,17 @@ Zotero.PagePanel = new function () {
 		showCard: 'panel.enabled',
 	};
 
+	// First-page pictures are kept for the browser session, newest last
+	const THUMBNAIL_LIMIT = 40;
+	const THUMBNAIL_MAX_LENGTH = 400000;
+	const THUMBNAIL_PREFIX = 'pagePanel.thumbnail.';
+	const THUMBNAIL_ORDER = 'pagePanel.thumbnailOrder';
+	const KEY_RE = /^[A-Z0-9]{8}$/;
+
 	// tab ID -> { url, time, status }
 	this._cache = new Map();
+	// Used when the browser has no session storage
+	this._thumbnails = new Map();
 
 	/**
 	 * @param {Object} [options]
@@ -162,6 +171,7 @@ Zotero.PagePanel = new function () {
 			status,
 			hasProxy: !!(Zotero.Prefs.get('proxyPDF.enabled') && Zotero.ProxyPDF._getLoginURL()),
 			collapsed: !!Zotero.Prefs.get('panel.collapsed'),
+			thumbnail: !!Zotero.Prefs.get('panel.thumbnail'),
 			siteHidden,
 			settings: {
 				autoPDF: !!Zotero.Prefs.get(SETTINGS.autoPDF),
@@ -227,6 +237,74 @@ Zotero.PagePanel = new function () {
 			Zotero.debug(`PagePanel: Could not open ${itemKey} in Zotero: ${e}`);
 			return false;
 		}
+	};
+
+	/**
+	 * The picture of a PDF's first page, if the card has drawn it this browser session
+	 *
+	 * @param {String} pdfKey
+	 * @return {Promise<String|null>} A JPEG data: URL
+	 */
+	this.getThumbnail = async function (pdfKey) {
+		if (!KEY_RE.test(pdfKey)) return null;
+		let store = this._thumbnailStore();
+		if (!store) return this._thumbnails.get(pdfKey) || null;
+		let name = THUMBNAIL_PREFIX + pdfKey;
+		return (await store.get(name))[name] || null;
+	};
+
+	/**
+	 * Keep a picture the card has drawn, so the PDF isn't read again for the next page view
+	 *
+	 * @param {String} pdfKey
+	 * @param {String} dataURL - A JPEG data: URL
+	 * @return {Promise<Boolean>} Whether it was kept
+	 */
+	this.setThumbnail = async function (pdfKey, dataURL) {
+		if (!KEY_RE.test(pdfKey) || typeof dataURL != 'string'
+				|| !dataURL.startsWith('data:image/jpeg;base64,')
+				|| dataURL.length > THUMBNAIL_MAX_LENGTH) {
+			return false;
+		}
+		let store = this._thumbnailStore();
+		if (!store) {
+			this._thumbnails.delete(pdfKey);
+			this._thumbnails.set(pdfKey, dataURL);
+			for (let key of this._thumbnails.keys()) {
+				if (this._thumbnails.size <= THUMBNAIL_LIMIT) break;
+				this._thumbnails.delete(key);
+			}
+			return true;
+		}
+		let order = (await store.get(THUMBNAIL_ORDER))[THUMBNAIL_ORDER] || [];
+		order = order.filter(key => key != pdfKey).concat(pdfKey);
+		let dropped = order.splice(0, Math.max(0, order.length - THUMBNAIL_LIMIT));
+		if (dropped.length) await store.remove(dropped.map(key => THUMBNAIL_PREFIX + key));
+		await store.set({ [THUMBNAIL_PREFIX + pdfKey]: dataURL, [THUMBNAIL_ORDER]: order });
+		return true;
+	};
+
+	/**
+	 * A PDF from the library, for the card to draw its first page. It comes from Zotero on
+	 * this computer; nothing is asked of the publisher or the proxy.
+	 *
+	 * @param {String} pdfKey
+	 * @return {Promise<String|null>} The file in base64, or null if Zotero has none to give
+	 */
+	this.getPDFFile = async function (pdfKey) {
+		if (!KEY_RE.test(pdfKey)) return null;
+		try {
+			let result = await Zotero.Connector.callMethod('pdfFile', { pdfKey });
+			return (result && typeof result.base64 == 'string') ? result.base64 : null;
+		}
+		catch (e) {
+			// An older plugin, a file that isn't on this computer, or one too large to be worth it
+			return null;
+		}
+	};
+
+	this._thumbnailStore = function () {
+		return (typeof browser != 'undefined' && browser.storage && browser.storage.session) || null;
 	};
 
 	/**
