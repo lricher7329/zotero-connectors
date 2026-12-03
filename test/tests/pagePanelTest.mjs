@@ -410,6 +410,7 @@ describe('PagePanel', function () {
 						title: shown('title') ? document.getElementById('title').textContent : null,
 						detail: shown('detail') ? document.getElementById('detail').textContent : null,
 						primary: shown('primary') ? primary.dataset.action : null,
+						primaryText: primary.textContent,
 						busy: primary.disabled,
 						open: shown('open') ? document.getElementById('open').getAttribute('href') : null,
 						openPDF: shown('open-pdf') ? document.getElementById('open-pdf').getAttribute('href') : null,
@@ -530,7 +531,41 @@ describe('PagePanel', function () {
 		it('shows a fetch under way', async function () {
 			let card = await show(Object.assign({}, STATUS, HELD, { hasPDF: false, queueStatus: 'fetching' }));
 			assert.equal(card.status, 'In Library · Getting PDF…');
+			assert.equal(card.primaryText, 'Getting PDF…');
 			assert.isTrue(card.busy);
+		});
+
+		it('says a queued PDF is waiting, and where it stands', async function () {
+			let queued = Object.assign({}, STATUS, HELD, { hasPDF: false, queueStatus: 'queued' });
+			let card = await show(Object.assign({}, queued, { queuePosition: 4, queueWaiting: 123 }));
+			assert.equal(card.status, 'In Library · PDF queued');
+			assert.equal(card.primaryText, 'Queued · 4 of 123');
+			assert.isTrue(card.busy);
+			assert.isNull(card.detail);
+
+			card = await show(Object.assign({}, queued, { queuePosition: 1, queueWaiting: 123 }));
+			assert.equal(card.primaryText, 'Queued · next in line');
+
+			// An older plugin gives no place
+			card = await show(queued);
+			assert.equal(card.primaryText, 'Queued');
+		});
+
+		it('says why the queue is standing still', async function () {
+			let queued = Object.assign({}, STATUS, HELD, {
+				hasPDF: false, queueStatus: 'queued', queuePosition: 1, queueWaiting: 123,
+			});
+			let until = new Date(2026, 11, 3, 18, 0).getTime();
+			let card = await show(Object.assign({}, queued, {
+				queueHold: { reason: 'dailyLimit', until, max: 50 },
+			}));
+			assert.match(card.detail, /^Today's limit of 50 PDFs is reached\. Fetching starts again at 6:00/);
+
+			card = await show(Object.assign({}, queued, { queueHold: { reason: 'paused', until } }));
+			assert.match(card.detail, /^Fetching is paused until 6:00/);
+
+			card = await show(Object.assign({}, queued, { queueHold: { reason: 'off' } }));
+			assert.equal(card.detail, 'Automatic PDF fetching is turned off in the settings.');
 		});
 
 		it('gives the reason when the PDF was not found', async function () {

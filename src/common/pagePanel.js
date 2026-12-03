@@ -63,7 +63,9 @@ Zotero.PagePanel = new function () {
 	 * @param {Object} tab
 	 * @return {Promise<Object>} { doi, pmid } with no more when the page names no article;
 	 *     otherwise also { online, plugin } and, when both are true,
-	 *     { inLibrary, itemKey, title, hasPDF, queueStatus, lastError }
+	 *     { inLibrary, itemKey, title, hasPDF, queueStatus, lastError } and, while the
+	 *     PDF is queued, { queuePosition, queueWaiting, queueHold }: its place in the
+	 *     queue and, if nothing is being fetched now, why (Zotero.PDFQueueWorker.getHold)
 	 */
 	this.getStatus = async function (options, tab) {
 		// Called from the background with just a tab
@@ -89,7 +91,8 @@ Zotero.PagePanel = new function () {
 	};
 
 	/**
-	 * Queue the PDF for an item, and start on it now if the queue's limits allow
+	 * Queue the PDF for an item, and start on it now if the queue's limits allow. The plugin
+	 * puts a request made here ahead of the ones agents queued; the daily limit still applies.
 	 *
 	 * @return {Promise<Object>} { outcome, reason } from the plugin, or { outcome: 'error', reason }
 	 */
@@ -542,6 +545,9 @@ Zotero.PagePanel = new function () {
 		if (ids.pmid) data.pmid = ids.pmid;
 		try {
 			let answer = await Zotero.Connector.callMethod('libraryStatus', data);
+			if (answer && answer.queueStatus == 'queued') {
+				answer.queueHold = Zotero.PDFQueueWorker.getHold();
+			}
 			return Object.assign({ online: true, plugin: true }, answer);
 		}
 		catch (e) {

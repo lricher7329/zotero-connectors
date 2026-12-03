@@ -67,7 +67,7 @@
 	/**
 	 * What to draw for a status. Pure, so it can be tested without a page.
 	 *
-	 * @return {Object} { label, tone, primary, canOpen, canSaveAgain, detail }
+	 * @return {Object} { label, tone, primary, primaryLabel, canOpen, canSaveAgain, detail }
 	 *     primary is one of 'save', 'open', 'getPDF', 'retryPDF' or null
 	 */
 	function describe(status, waiting) {
@@ -95,9 +95,16 @@
 		}
 		let common = { tone: 'partial', canOpen: true, canSaveAgain: true };
 		if (status.queueStatus == 'queued' || status.queueStatus == 'fetching' || waiting == 'pdf') {
-			let state = status.queueStatus == 'fetching' ? 'pdfFetching' : 'pdfQueued';
+			// "Getting PDF" only while a download is under way, or just after the click.
+			// A PDF that is waiting its turn says so, with its place and any reason the
+			// queue is standing still.
+			let fetching = status.queueStatus == 'fetching' || status.queueStatus != 'queued';
 			return Object.assign(common, {
-				label: `${held} · ${getString(state)}`, primary: 'getPDF', busy: true,
+				label: `${held} · ${getString(fetching ? 'pdfFetching' : 'pdfQueued')}`,
+				primary: 'getPDF',
+				busy: true,
+				primaryLabel: fetching ? getString('pdfFetching') : describePlace(status),
+				detail: fetching ? '' : describeHold(status.queueHold),
 			});
 		}
 		if (status.queueStatus == 'failed') {
@@ -110,6 +117,32 @@
 		return Object.assign(common, {
 			label: `${held} · ${getString('noPDF')}`, primary: 'getPDF',
 		});
+	}
+
+	/**
+	 * A queued PDF's place in the queue, for the button
+	 */
+	function describePlace(status) {
+		let position = status.queuePosition;
+		let waiting = status.queueWaiting;
+		// An older plugin gives no place
+		if (!position || !waiting) return getString('queued');
+		if (position == 1) return getString('queuedNext');
+		return getString('queuedPlace', [position, waiting]);
+	}
+
+	/**
+	 * Why the queue is standing still, in a sentence, or '' if it isn't
+	 */
+	function describeHold(hold) {
+		if (!hold) return '';
+		let time = hold.until
+			? new Date(hold.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+			: '';
+		if (hold.reason == 'dailyLimit') return getString('hold_dailyLimit', [hold.max, time]);
+		if (hold.reason == 'paused') return getString('hold_paused', [time]);
+		if (hold.reason == 'off') return getString('hold_off');
+		return '';
 	}
 
 	function render() {
@@ -131,7 +164,7 @@
 		el.primary.dataset.action = view.primary || '';
 		el.primary.textContent = {
 			save: getString(view.busy || saving ? 'saving' : 'save'),
-			getPDF: getString(view.busy ? 'pdfFetching' : 'getPDF'),
+			getPDF: view.primaryLabel || getString(view.busy ? 'pdfFetching' : 'getPDF'),
 			retryPDF: getString('tryAgain'),
 		}[view.primary] || '';
 

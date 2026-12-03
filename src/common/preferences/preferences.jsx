@@ -469,9 +469,23 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 		this.state = {
 			enabled: Zotero.Prefs.get('proxyPDF.enabled'),
 			loginURL: Zotero.Prefs.get('proxyPDF.loginURL') || '',
+			dailyMax: Zotero.Prefs.get('proxyPDF.queue.dailyMax'),
 		};
 		this.handleEnabledChange = this.handleEnabledChange.bind(this);
 		this.handleLoginURLChange = this.handleLoginURLChange.bind(this);
+		this.handleDailyMaxChange = this.handleDailyMaxChange.bind(this);
+	}
+	
+	// The most the queue will fetch in a day. The pace (one a minute) and the pause after
+	// repeated refusals are not offered here.
+	static get DAILY_MAX_LIMIT() { return 500; }
+	
+	handleDailyMaxChange(event) {
+		let dailyMax = parseInt(event.target.value);
+		if (!Number.isInteger(dailyMax)) return;
+		dailyMax = Math.min(Math.max(dailyMax, 1), ProxyPDFPreferences.DAILY_MAX_LIMIT);
+		this.setState({ dailyMax });
+		Zotero.Prefs.set('proxyPDF.queue.dailyMax', dailyMax);
 	}
 	
 	handleEnabledChange(event) {
@@ -501,6 +515,13 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 						defaultValue={this.state.loginURL} onChange={this.handleLoginURLChange}/>
 				</p>
 				{invalid && <p style={{color: "red"}}>{Zotero.getString('preferences_proxyPDF_loginURL_invalid')}</p>}
+				<p>
+					<label htmlFor="proxyPDF-dailyMax">{Zotero.getString('preferences_proxyPDF_dailyMax')}</label>&nbsp;
+					<input type="number" id="proxyPDF-dailyMax" style={{width: "5em"}} disabled={!this.state.enabled}
+						min="1" max={ProxyPDFPreferences.DAILY_MAX_LIMIT} step="1"
+						defaultValue={this.state.dailyMax} onChange={this.handleDailyMaxChange}/>
+					<br/><span style={{opacity: 0.7}}>{Zotero.getString('preferences_proxyPDF_dailyMax_note')}</span>
+				</p>
 			</div>
 		);
 	}

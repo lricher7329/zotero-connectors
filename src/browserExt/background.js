@@ -269,7 +269,25 @@ Zotero.Connector_Browser = new function() {
 			_tabInfo[tab.id] = Object.assign(_tabInfo[tab.id] || {}, {translators: [], isPDF: true, frameId});
 			Zotero.Connector_Browser.injectTranslationScripts(tab, frameId, frameURL);
 			Zotero.Connector_Browser._updateExtensionUI(tab);
+		}).catch(function(e) {
+			// The tab closed before its PDF frame was looked at, as the background tabs the
+			// PDF queue opens do
+			if (!Zotero.Connector_Browser.isClosedTabError(e)) throw e;
 		});
+	}
+
+	/**
+	 * Whether an error is the browser saying a tab is gone. That is never a fault: the tab
+	 * closed between an event about it and the work the event started.
+	 */
+	this.isClosedTabError = function(e) {
+		return /^No tab with id\b/i.test((e && e.message) || '');
+	}
+
+	this._onUnhandledRejection = function(event) {
+		if (!Zotero.Connector_Browser.isClosedTabError(event.reason)) return;
+		event.preventDefault();
+		Zotero.debug(`Ignored for a closed tab: ${event.reason.message}`);
 	}
 	
 	/**
@@ -393,7 +411,8 @@ Zotero.Connector_Browser = new function() {
 	};
 		
 	this.isIncognito = function(tab) {
-		return tab.incognito;
+		// A message from an extension page (not a tab) comes without one
+		return !!(tab && tab.incognito);
 	}
 
 	this.isTabFocused = function(tab) {
@@ -421,6 +440,15 @@ Zotero.Connector_Browser = new function() {
 		try {
 			let response = await Zotero.Messaging.sendMessage('ping', null, tab, frameId)
 			if (response && frameId == 0) return deferred.resolve();
+			// Offprint, 2026-12-03: the frame may hold the scripts already and just not have
+			// answered -- it is still loading, or the extension was reloaded and the copy in
+			// the page is cut off. Running the files again in the same context fails on every
+			// top-level const ("Identifier ... has already been declared") and leaves the
+			// page with half of each copy.
+			if (await this._hasInjectedScripts(tab, frameId)) {
+				Zotero.debug(`Translation Inject: Scripts already present in ${key}; not injecting again`);
+				return deferred.resolve();
+			}
 			url = url ? `${url} - ${tab.url}` : tab.url
 			Zotero.debug(`Injecting translation scripts into ${frameId} ${url}`);
 			return await Zotero.Connector_Browser.injectScripts(_injectTranslationScripts, tab, frameId);
@@ -432,6 +460,24 @@ Zotero.Connector_Browser = new function() {
 		}
 	};
 	
+	/**
+	 * Whether the extension's scripts have already run in a frame's content-script context,
+	 * whether or not they still answer messages
+	 */
+	this._hasInjectedScripts = async function(tab, frameId) {
+		if (!Zotero.isManifestV3) return false;
+		try {
+			let results = await Zotero.Connector_Browser.executeScript(tab.id, {
+				frameId,
+				func: () => typeof ZOTERO_CONFIG != 'undefined',
+			});
+			return !!(results && results[0] && results[0].result);
+		}
+		catch (e) {
+			return false;
+		}
+	};
+
 	this.INJECTION_TIMEOUT = 10000;
 
 	/**
@@ -1429,6 +1475,13 @@ Zotero.Connector_Browser = new function() {
 				if (!/No tab with id/i.test((e && e.message) || '')) throw e;
 			});
 		};
+	}
+
+	// Offprint, 2026-12-03: the same rejection from any other call about a closed tab that
+	// nothing waits for. Without this the browser lists "Uncaught (in promise) Error: No tab
+	// with id" against the extension.
+	if (typeof self != 'undefined' && self.addEventListener) {
+		self.addEventListener('unhandledrejection', event => Zotero.Connector_Browser._onUnhandledRejection(event));
 	}
 
 	browser.action.onClicked.addListener(waitForInit(logListenerErrors(_browserAction)));

@@ -143,6 +143,30 @@ Zotero.PDFQueueWorker = new function () {
 		return this._process(entry);
 	};
 
+	/**
+	 * Why nothing will be fetched right now, for the card to tell the reader
+	 *
+	 * @return {Object|null} { reason: 'off' | 'paused' | 'dailyLimit', until, max }, or null
+	 *     when the next tick is free to fetch. `until` is when fetching can start again.
+	 */
+	this.getHold = function () {
+		if (Zotero.Prefs.get('proxyPDF.enabled') === false
+				|| Zotero.Prefs.get('proxyPDF.queue.enabled') === false) {
+			return { reason: 'off' };
+		}
+		let now = Date.now();
+		let pausedUntil = Zotero.Prefs.get('proxyPDF.queue.pausedUntil');
+		if (now < pausedUntil) return { reason: 'paused', until: pausedUntil };
+		let max = Zotero.Prefs.get('proxyPDF.queue.dailyMax');
+		if (this._getDayCount() >= max) {
+			// The count is kept by UTC day: see _today()
+			let midnight = new Date(now);
+			midnight.setUTCHours(24, 0, 0, 0);
+			return { reason: 'dailyLimit', until: midnight.getTime(), max };
+		}
+		return null;
+	};
+
 	this._process = async function (entry) {
 		let result = await Zotero.ProxyPDF._resolve({ DOI: entry.DOI }, null);
 		if (result && result.needsLogin) {

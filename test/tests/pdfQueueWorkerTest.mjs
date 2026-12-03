@@ -101,7 +101,8 @@ async function run(s = {}) {
 				// Let consecutive ticks through the minimum-interval check
 				if (s.ticks > 1) prefs['proxyPDF.queue.lastRun'] = 0;
 			}
-			return { outcomes, calls, written };
+			let hold = worker.getHold();
+			return { outcomes, calls, written, hold };
 		}
 		finally {
 			stubs.forEach(stub => stub.restore());
@@ -132,6 +133,27 @@ describe('PDFQueueWorker', function () {
 			assert.deepEqual(outcomes, [expected]);
 			assert.lengthOf(calls, 0);
 		}
+	});
+
+	it('says why it is holding, and until when', async function () {
+		let today = new Date().toISOString().slice(0, 10);
+		let pausedUntil = Date.now() + 60000;
+		let { hold } = await run({ prefs: { 'proxyPDF.queue.pausedUntil': pausedUntil } });
+		assert.deepEqual(hold, { reason: 'paused', until: pausedUntil });
+
+		({ hold } = await run({ prefs: { 'proxyPDF.queue.day': today, 'proxyPDF.queue.dayCount': 50 } }));
+		assert.equal(hold.reason, 'dailyLimit');
+		assert.equal(hold.max, 50);
+		// The next midnight UTC
+		assert.equal(new Date(hold.until).toISOString().slice(11), '00:00:00.000Z');
+		assert.isAbove(hold.until, Date.now());
+		assert.isAtMost(hold.until - Date.now(), 24 * 3600e3);
+
+		({ hold } = await run({ prefs: { 'proxyPDF.queue.enabled': false } }));
+		assert.deepEqual(hold, { reason: 'off' });
+
+		({ hold } = await run());
+		assert.isNull(hold);
 	});
 
 	it("starts a new day's count from zero", async function () {

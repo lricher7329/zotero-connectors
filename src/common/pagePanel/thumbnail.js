@@ -113,6 +113,10 @@ Zotero.PagePanelThumbnail = new function () {
 			useWasm: false,
 			wasmUrl: browser.runtime.getURL('lib/pdfjs/wasm/'),
 			isEvalSupported: false,
+			// PDF.js warns about each thing it does the slow way, such as a PostScript function
+			// run without WebAssembly. The browser lists those against the extension as
+			// warnings. A PDF that cannot be drawn still rejects.
+			verbosity: lib.VerbosityLevel.ERRORS,
 			enableXfa: false,
 			stopAtErrors: false,
 		});
