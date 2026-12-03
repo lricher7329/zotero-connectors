@@ -35,7 +35,13 @@
 		Zotero.HTTP.request, which is overridden in translateHostFunctionOverrides.js
 		to route via messaging to the service worker.
 	-->
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; form-action 'none';">
+	<!--
+		Modified from Zotero Connector (2026-12-03): style-src 'unsafe-inline' added. Pages are
+		parsed here with DOMParser and never drawn, but each inline style in them was reported as
+		a policy violation and listed as an error against the extension. Nothing a style could
+		load is allowed: images, fonts and every other source still fall under default-src 'none'.
+	-->
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'; form-action 'none';">
 	<title>Zotero - Offscreen Translate Host</title>
 </head>
 <body>

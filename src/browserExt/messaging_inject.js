@@ -93,6 +93,14 @@ Zotero.Messaging = new function() {
 						// Zotero.Messaging.sendAsChunks / getChunkedPayload (see
 						// messages.js).
 
+						// Modified from Zotero Connector (2026-12-03): the extension was reloaded or
+						// updated under this page, so nothing can answer. An error here would be
+						// listed against the extension in chrome://extensions for every stale
+						// tab, so the call is left pending and this script goes quiet instead.
+						if (!browser.runtime?.id) {
+							return new Promise(() => {});
+						}
+
 						// send message
 						return browser.runtime.sendMessage([messageName, newArgs]).then(async function(response) {
 							if (response && response[0] == 'error') {
