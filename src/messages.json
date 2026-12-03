@@ -438,6 +438,12 @@
 	"preferences_proxyPDF_loginURL_invalid": {
 		"message": "The login URL must start with https:// and include a path, such as /login?url="
 	},
+	"preferences_proxyPDF_dailyMax": {
+		"message": "PDFs fetched from the queue per day, at most:"
+	},
+	"preferences_proxyPDF_dailyMax_note": {
+		"message": "The queue fetches about one a minute. Publishers and library proxies can block an account that downloads systematically, so raise this with care."
+	},
 	"preferences_proxySettings": {
 		"message": "Proxy Settings"
 	},
@@ -719,6 +725,24 @@
 	},
 	"pagePanel_pdfFetching": {
 		"message": "Getting PDF…"
+	},
+	"pagePanel_queued": {
+		"message": "Queued"
+	},
+	"pagePanel_queuedNext": {
+		"message": "Queued · next in line"
+	},
+	"pagePanel_queuedPlace": {
+		"message": "Queued · $1 of $2"
+	},
+	"pagePanel_hold_dailyLimit": {
+		"message": "Today's limit of $1 PDFs is reached. Fetching starts again at $2."
+	},
+	"pagePanel_hold_paused": {
+		"message": "Fetching is paused until $1, after a sign-in expired or a publisher refused."
+	},
+	"pagePanel_hold_off": {
+		"message": "Automatic PDF fetching is turned off in the settings."
 	},
 	"pagePanel_pdfFailed": {
 		"message": "PDF not found"

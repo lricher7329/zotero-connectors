@@ -380,7 +380,10 @@ ItemSaver.prototype = {
 		} catch (e) {
 			if (attachment) {
 				attachmentCallback(attachment, false, attachment.proxyFailure || e);
-				Zotero.logError(e);
+				// Zotero answering that it found no open-access copy is the usual outcome for
+				// a paywalled article, not a fault to list against the extension
+				if (e && e.status) Zotero.debug(`ItemSaver: saveAttachmentFromResolver: ${e.message} (HTTP ${e.status})`);
+				else Zotero.logError(e);
 			}
 		}
 	},

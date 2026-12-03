@@ -179,6 +179,55 @@ describe('Connector_Browser', function() {
 		});
 	});
 
+	describe('a tab that closed', function () {
+		it('is recognised from the browser\'s error, and nothing else is', async function () {
+			let answers = await background(function () {
+				let is = Zotero.Connector_Browser.isClosedTabError;
+				return [
+					is(new Error('No tab with id: 257314871.')),
+					is(new Error('Cannot access contents of the page')),
+					is(undefined),
+				];
+			});
+			assert.deepEqual(answers, [true, false, false]);
+		});
+
+		it('does not turn into an uncaught error when nothing waits for the call', async function () {
+			// A rejection made from the test is not reported to the worker's own listener,
+			// so the handler is called with the event it would get
+			let prevented = await background(function () {
+				return ['No tab with id: 257314871.', 'Something else went wrong'].map((message) => {
+					let event = { reason: new Error(message), prevented: false, preventDefault() { this.prevented = true; } };
+					Zotero.Connector_Browser._onUnhandledRejection(event);
+					return [message, event.prevented];
+				});
+			});
+			assert.deepEqual(prevented, [
+				['No tab with id: 257314871.', true],
+				['Something else went wrong', false],
+			]);
+		});
+
+		it('is ignored when a PDF frame was reported for it', async function () {
+			let outcome = await background(async function () {
+				let seen = [];
+				let listener = event => seen.push(event.reason.message);
+				self.addEventListener('unhandledrejection', listener);
+				let stub = sinon.stub(browser.tabs, 'get').rejects(new Error('No tab with id: 5.'));
+				try {
+					Zotero.Connector_Browser.onPDFFrame('https://example.com/a.pdf', 2, 5);
+					await new Promise(resolve => setTimeout(resolve, 50));
+					return seen;
+				}
+				finally {
+					stub.restore();
+					self.removeEventListener('unhandledrejection', listener);
+				}
+			});
+			assert.deepEqual(outcome, []);
+		});
+	});
+
 	describe('_ensurePageResponds', function () {
 		// answers: what each ping gets, in order (false: no reply)
 		const run = (answers, hasTab = true) => background(async function (answers, hasTab) {
@@ -219,6 +268,49 @@ describe('Connector_Browser', function() {
 
 		it('gives up if the tab closes', async function () {
 			assert.deepEqual(await run([false], false), { ok: false, reloads: 1 });
+		});
+	});
+
+	describe('injectTranslationScripts', function () {
+		// pings: whether the frame answers; present: whether the scripts are already in it
+		const run = (frameId, pings, present) => background(async function (frameId, pings, present) {
+			let cb = Zotero.Connector_Browser;
+			let injected = 0;
+			let stubs = [
+				sinon.stub(Zotero.Messaging, 'sendMessage').resolves(pings),
+				sinon.stub(cb, '_hasInjectedScripts').resolves(present),
+				sinon.stub(cb, 'injectScripts').callsFake(async () => { injected++; }),
+			];
+			try {
+				await cb.injectTranslationScripts({ id: 7, url: 'https://example.com/' }, frameId);
+				return injected;
+			}
+			finally {
+				stubs.forEach(stub => stub.restore());
+			}
+		}, frameId, pings, present);
+
+		it('injects into a frame that has no scripts', async function () {
+			assert.equal(await run(0, false, false), 1);
+			assert.equal(await run(3, false, false), 1);
+		});
+
+		it('does not inject a second copy into a frame that has them', async function () {
+			// The top frame answers
+			assert.equal(await run(0, true, false), 0);
+			// The scripts are there but did not answer: still loading, or cut off by a reload
+			assert.equal(await run(0, false, true), 0);
+			assert.equal(await run(3, true, true), 0);
+		});
+	});
+
+	describe('isIncognito', function () {
+		it('answers for a tab, and for a message that came from no tab', async function () {
+			let answers = await background(function () {
+				let cb = Zotero.Connector_Browser;
+				return [cb.isIncognito({ incognito: true }), cb.isIncognito({ incognito: false }), cb.isIncognito(undefined)];
+			});
+			assert.deepEqual(answers, [true, false, false]);
 		});
 	});
 
