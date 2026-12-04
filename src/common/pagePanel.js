@@ -119,7 +119,7 @@ Zotero.PagePanel = new function () {
 	this.updateToolbar = async function (tab) {
 		if (!Zotero.Prefs.get('panel.enabled')) return;
 		if (Zotero.Prefs.get('panel.steadyIcon')) {
-			browser.action.setIcon({
+			Zotero.Connector_Browser._action('setIcon', {
 				tabId: tab.id,
 				path: {
 					16: 'images/toolbar/offprint@16.png',
@@ -141,13 +141,13 @@ Zotero.PagePanel = new function () {
 	this._setBadge = async function (tab, status) {
 		let badge = this._getBadge(status);
 		try {
-			await browser.action.setBadgeText({ tabId: tab.id, text: badge ? badge.text : '' });
+			await Zotero.Connector_Browser._action('setBadgeText', { tabId: tab.id, text: badge ? badge.text : '' });
 			if (badge) {
-				await browser.action.setBadgeBackgroundColor({ tabId: tab.id, color: badge.color });
+				await Zotero.Connector_Browser._action('setBadgeBackgroundColor', { tabId: tab.id, color: badge.color });
 				let title = await browser.action.getTitle({ tabId: tab.id });
 				let label = Zotero.getString(badge.string);
 				if (!title.includes(label)) {
-					await browser.action.setTitle({ tabId: tab.id, title: `${title} (${label})` });
+					await Zotero.Connector_Browser._action('setTitle', { tabId: tab.id, title: `${title} (${label})` });
 				}
 			}
 		}

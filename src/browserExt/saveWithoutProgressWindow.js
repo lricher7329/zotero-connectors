@@ -114,11 +114,11 @@ Zotero.Utilities.saveWithoutProgressWindow = async function (tab, frameId) {
 		data.title = url;
 	}
 	try {
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId:tab.id,
 			path: 'images/toolbar/loading.png'
 		});
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId:tab.id,
 			title: Zotero.getString('browserAction_saving')
 		});
@@ -134,11 +134,11 @@ Zotero.Utilities.saveWithoutProgressWindow = async function (tab, frameId) {
 			await Zotero.ItemSaver.saveAttachmentToServer(data, tab);
 		}
 		
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: 'images/toolbar/tick.png'
 		});
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId:tab.id,
 			title: Zotero.getString('browserAction_saved')
 		});
@@ -149,12 +149,12 @@ Zotero.Utilities.saveWithoutProgressWindow = async function (tab, frameId) {
 			Zotero.logError(e);
 		}
 		
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: "images/toolbar/cross.png"
 		});
 		
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId: tab.id,
 			title: Zotero.getString('browserAction_saveFailed', ZOTERO_CONFIG.CLIENT_NAME)
 		});
