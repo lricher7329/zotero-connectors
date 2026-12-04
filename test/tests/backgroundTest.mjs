@@ -147,7 +147,7 @@ describe('Connector_Browser', function() {
 				};
 			});
 			let done = { lastVersion: results.version, 'migration.offprint': true };
-			assert.equal(results.version, '1.0.0');
+			assert.equal(results.version, '1.1.0');
 			assert.deepEqual(results.old, Object.assign({
 				firstUse: false, 'integration.googleDocs.useGoogleDocsAPI': false,
 			}, done));
