@@ -284,6 +284,35 @@ Zotero.Connector_Browser = new function() {
 		return /^No tab with id\b/i.test((e && e.message) || '');
 	}
 
+	/**
+	 * Offprint, 2026-12-04: change the toolbar button (icon, title, badge, enabled) for a tab.
+	 * Called with a callback that reads the browser's error, because without one Chrome
+	 * lists "Unchecked runtime.lastError: No tab with id" whenever the tab has closed in the
+	 * meantime, which is routine. Never rejects. Any other error is logged.
+	 */
+	this._action = function(method, details) {
+		return new Promise((resolve) => {
+			try {
+				let report = (error) => {
+					if (error && !Zotero.Connector_Browser.isClosedTabError(error)) {
+						Zotero.logError(new Error(`action.${method}: ${error.message}`));
+					}
+					resolve();
+				};
+				let returned = browser.action[method](details, () => report(chrome.runtime.lastError));
+				// The browser returns nothing when given a callback. A stand-in for it in the
+				// tests returns a promise and never calls back.
+				if (returned && typeof returned.then == 'function') {
+					returned.then(() => resolve(), report);
+				}
+			}
+			catch (e) {
+				Zotero.logError(e);
+				resolve();
+			}
+		});
+	}
+
 	this._onUnhandledRejection = function(event) {
 		if (!Zotero.Connector_Browser.isClosedTabError(event.reason)) return;
 		event.preventDefault();
@@ -944,17 +973,17 @@ Zotero.Connector_Browser = new function() {
 			if (typeof message === 'string') {
 				title = message;
 			}
-			browser.action.setIcon({
+			Zotero.Connector_Browser._action('setIcon', {
 				tabId: tabID,
 				path: icon
 			});
 
-			browser.action.setTitle({
+			Zotero.Connector_Browser._action('setTitle', {
 				tabId: tabID,
 				title
 			});
 		});
-		browser.action.disable(tabID);
+		Zotero.Connector_Browser._action('disable', tabID);
 		browser.contextMenus.removeAll();
 	}
 
@@ -963,7 +992,7 @@ Zotero.Connector_Browser = new function() {
 			Zotero.debug('Invalid attempt to enable browser button for tab ' + tabID);
 			return;
 		}
-		browser.action.enable(tabID);
+		Zotero.Connector_Browser._action('enable', tabID);
 	}
 	
 	// Toolbar icon naming scheme is described above makeToolbarIcons in build.sh
@@ -978,21 +1007,21 @@ Zotero.Connector_Browser = new function() {
 	function _showTranslatorIcon(tab, translator) {
 		var itemType = translator.itemType;
 
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: getHiDPIImagePaths(itemType === "multiple"
 				? "images/toolbar/collection.png"
 				: Zotero.ItemTypes.getImageSrc(itemType))
 		});
 
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId:tab.id,
 			title: _getTranslatorLabel(translator)
 		});
 	}
 
 	function _showWebpageIcon(tab) {
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: getHiDPIImagePaths(Zotero.ItemTypes.getImageSrc("webpage-gray"))
 		});
@@ -1001,15 +1030,15 @@ Zotero.Connector_Browser = new function() {
 		let title = Zotero.getString(withSnapshot
 			? 'browserAction_saveWebpageWithSnapshot'
 			: 'browserAction_saveWebpageWithoutSnapshot', ZOTERO_CONFIG.CLIENT_NAME);
-		browser.action.setTitle({tabId: tab.id, title});
+		Zotero.Connector_Browser._action('setTitle', {tabId: tab.id, title});
 	}
 
 	this._showPDFIcon = function(tab) {
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: getHiDPIImagePaths(Zotero.ItemTypes.getImageSrc('pdf'))
 		});
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId: tab.id,
 			title: Zotero.getString('browserAction_savePDF', ZOTERO_CONFIG.CLIENT_NAME)
 		});
@@ -1150,15 +1179,15 @@ Zotero.Connector_Browser = new function() {
 	
 
 	function _showMessageButton(tab) {
-		browser.action.setIcon({
+		Zotero.Connector_Browser._action('setIcon', {
 			tabId: tab.id,
 			path: getHiDPIImagePaths("images/toolbar/offprint.png")
 		});
-		browser.action.setTitle({
+		Zotero.Connector_Browser._action('setTitle', {
 			tabId: tab.id,
 			title: Zotero.getString('appConnector', ZOTERO_CONFIG.CLIENT_NAME)
 		});
-		browser.action.enable(tab.id);
+		Zotero.Connector_Browser._action('enable', tab.id);
 	}
 	
 	/**
@@ -1461,20 +1490,6 @@ Zotero.Connector_Browser = new function() {
 			let tab = await browser.tabs.get(details.tabId);
 			await Zotero.Connector_Browser.onFrameLoaded(tab, details.frameId, details.url);
 		}
-	}
-
-	// Modified from Zotero Connector (2026-12-03): a tab can close while its toolbar button is
-	// being updated, most often while Zotero is asked about the page. The browser then rejects
-	// the update with "No tab with id", which nothing waits for, so it was listed as an error
-	// against the extension. A closed tab has no button to update: drop that one rejection.
-	for (let method of ['setIcon', 'setTitle', 'setBadgeText', 'setBadgeBackgroundColor', 'enable', 'disable']) {
-		let original = browser.action[method];
-		if (typeof original != 'function') continue;
-		browser.action[method] = function (...args) {
-			return Promise.resolve().then(() => original.apply(browser.action, args)).catch((e) => {
-				if (!/No tab with id/i.test((e && e.message) || '')) throw e;
-			});
-		};
 	}
 
 	// Offprint, 2026-12-03: the same rejection from any other call about a closed tab that

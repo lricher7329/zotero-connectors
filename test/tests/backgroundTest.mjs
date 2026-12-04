@@ -157,28 +157,6 @@ describe('Connector_Browser', function() {
 		});
 	});
 
-	describe('toolbar button of a closed tab', function () {
-		it('ignores an update for a tab that no longer exists, and nothing else', async function () {
-			let results = await background(async function () {
-				let outcome = async (promise) => {
-					try {
-						await promise;
-						return 'ok';
-					}
-					catch (e) {
-						return 'failed';
-					}
-				};
-				return [
-					await outcome(browser.action.setBadgeText({ tabId: 987654321, text: 'x' })),
-					await outcome(browser.action.setTitle({ tabId: 987654321, title: 'x' })),
-					await outcome(browser.action.setIcon({ path: 'images/no-such-file.png' })),
-				];
-			});
-			assert.deepEqual(results, ['ok', 'ok', 'failed']);
-		});
-	});
-
 	describe('a tab that closed', function () {
 		it('is recognised from the browser\'s error, and nothing else is', async function () {
 			let answers = await background(function () {
@@ -206,6 +184,41 @@ describe('Connector_Browser', function() {
 				['No tab with id: 257314871.', true],
 				['Something else went wrong', false],
 			]);
+		});
+
+		it('does not fail a toolbar button change, and logs nothing', async function () {
+			let outcome = await background(async function () {
+				let logged = sinon.stub(Zotero, 'logError');
+				try {
+					let gone = 987654321;
+					let results = [
+						await Zotero.Connector_Browser._action('setIcon', { tabId: gone, path: 'images/toolbar/offprint.png' }),
+						await Zotero.Connector_Browser._action('setTitle', { tabId: gone, title: 'x' }),
+						await Zotero.Connector_Browser._action('setBadgeText', { tabId: gone, text: '1' }),
+						await Zotero.Connector_Browser._action('enable', gone),
+						await Zotero.Connector_Browser._action('disable', gone),
+					];
+					return { results, logged: logged.callCount };
+				}
+				finally {
+					logged.restore();
+				}
+			});
+			assert.deepEqual(outcome, { results: [null, null, null, null, null], logged: 0 });
+		});
+
+		it('logs a toolbar button change that fails for another reason', async function () {
+			let logged = await background(async function () {
+				let stub = sinon.stub(Zotero, 'logError');
+				try {
+					await Zotero.Connector_Browser._action('setIcon', { path: 'images/does-not-exist.png' });
+					return stub.callCount;
+				}
+				finally {
+					stub.restore();
+				}
+			});
+			assert.equal(logged, 1);
 		});
 
 		it('is ignored when a PDF frame was reported for it', async function () {
