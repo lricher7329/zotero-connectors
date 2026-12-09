@@ -37,6 +37,9 @@ Zotero.ProxyPDF = new function () {
 	const DOI_RESOLVER = "https://doi.org/";
 	const REQUEST_TIMEOUT = 30000;
 	const REASON_LOGIN = "Library proxy sign-in needed";
+	// One notification at a time: a new one replaces the last
+	const NOTIFICATION_ID = "proxy-sign-in";
+	const SESSION_TIMEOUT = 15000;
 
 	// Timings for reading the landing page in a background tab (properties so tests can shorten them)
 	this._tabTimeout = 45000;
@@ -507,17 +510,22 @@ Zotero.ProxyPDF = new function () {
 		// The proxy's own page
 		if (this._isLoginPage(finalURL)) return true;
 		let loginURL = this._getLoginURL();
-		// Only a request sent to the proxy's login link can end at the library's sign-on
-		if (!loginURL || !requestedURL.startsWith(loginURL)) return false;
+		if (!loginURL) return false;
+		// Only a request sent to the proxy's login link, or to its sign-in page with no
+		// article address, can end at the library's sign-on
+		let toSignInPage = requestedURL == this.getSignInURL();
+		if (!toSignInPage && !requestedURL.startsWith(loginURL)) return false;
 		// A publisher page served through the proxy: the session is fine
 		if (this._isProxyHost(finalURL, loginURL)) return false;
-		// The proxy passed us on to the site itself, unproxied
-		let target = requestedURL.slice(loginURL.length);
-		try {
-			target = /^https?%3A/i.test(target) ? decodeURIComponent(target) : target;
-			if (this._sameHost(target, finalURL)) return false;
+		if (!toSignInPage) {
+			// The proxy passed us on to the site itself, unproxied
+			let target = requestedURL.slice(loginURL.length);
+			try {
+				target = /^https?%3A/i.test(target) ? decodeURIComponent(target) : target;
+				if (this._sameHost(target, finalURL)) return false;
+			}
+			catch (e) {}
 		}
-		catch (e) {}
 		// Somewhere else with a password field: the single sign-on the proxy hands over to
 		return true;
 	};
@@ -748,23 +756,223 @@ Zotero.ProxyPDF = new function () {
 	};
 
 	/**
-	 * Ask the user to sign in to the proxy. The connector never sees their credentials.
+	 * The proxy's own sign-in page. The user signs in there themselves: the connector never
+	 * reads, fills in or submits the form.
+	 *
+	 * @return {String} e.g. https://login.proxy.example.edu/login, or '' if no proxy is set
 	 */
-	this._notifyLogin = async function (tab) {
+	this.getSignInURL = function () {
+		let loginURL = this._getLoginURL();
+		return loginURL ? new URL(loginURL).origin + "/login" : '';
+	};
+
+	/**
+	 * Open the proxy's sign-in page in a new tab, in front
+	 *
+	 * @param {Object} [tab] - The tab the request came from; the new one opens beside it
+	 * @return {Promise<Boolean>} False if no proxy is set up
+	 */
+	this.openSignIn = async function (tab) {
+		let url = this.getSignInURL();
+		if (!url) return false;
+		let props = { url, active: true };
+		if (tab && typeof tab.id == 'number' && tab.id >= 0) {
+			props.index = tab.index + 1;
+			// Firefox doesn't support openerTabId
+			if (!Zotero.isFirefox) props.openerTabId = tab.id;
+		}
+		let opened = await browser.tabs.create(props);
+		if (!tab && browser.windows && opened && opened.windowId !== undefined) {
+			// From a notification the browser may not be in front
+			browser.windows.update(opened.windowId, { focused: true }).catch(() => {});
+		}
+		// The queue watches this tab to see the sign-in happen
+		if (Zotero.PDFQueueWorker && opened) Zotero.PDFQueueWorker.onSignInOpened(opened);
+		return true;
+	};
+
+	/**
+	 * Whether the library proxy has a session for this browser, from one request to the proxy's
+	 * own sign-in page. It opens no tab, goes to no publisher, and sends nothing but the
+	 * cookies the browser already holds for the proxy.
+	 *
+	 * @return {Promise<String>} 'signedIn', 'signInNeeded', 'notConfigured' (the feature is
+	 *     off or there is no login URL), or 'unknown' when the proxy can't be reached or its
+	 *     answer can't be read
+	 */
+	this.checkSession = async function () {
+		if (!Zotero.Prefs.get('proxyPDF.enabled')) return 'notConfigured';
+		let url = this.getSignInURL();
+		if (!url) return 'notConfigured';
+		let state = 'unknown';
+		try {
+			let xhr = await Zotero.HTTP.request("GET", url, {
+				responseType: "text",
+				timeout: SESSION_TIMEOUT,
+				successCodes: false,
+			});
+			state = this._getSessionState(url, xhr.responseURL || '', xhr.status, xhr.responseText || xhr.response);
+		}
+		catch (e) {
+			Zotero.debug(`ProxyPDF: Could not ask the proxy about the session: ${e}`);
+		}
+		Zotero.debug(`ProxyPDF: Proxy session: ${state}`);
+		return state;
+	};
+
+	/**
+	 * Read the proxy's answer to a request for its sign-in page, with the tests the PDF
+	 * finder uses for a page met on the way to an article
+	 *
+	 * @param {String} requestedURL - The sign-in page
+	 * @param {String} finalURL - Where the request ended
+	 * @param {Number} status
+	 * @param {String} html
+	 * @return {String} 'signedIn', 'signInNeeded' or 'unknown'
+	 */
+	this._getSessionState = function (requestedURL, finalURL, status, html) {
+		let ok = status >= 200 && status < 400;
+		if (this._isLoginPage(finalURL)) {
+			if (typeof html != 'string') return 'unknown';
+			// The proxy's sign-in form
+			if (/<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(html)) return 'signInNeeded';
+			if (!ok) return 'unknown';
+			// A page that sends the browser on, as some libraries' sign-in pages do to reach
+			// their single sign-on, can't be followed from here
+			if (/<meta\b[^>]*\bhttp-equiv\s*=\s*["']?refresh\b/i.test(html)) return 'unknown';
+			// The proxy's own page without a sign-in form (its menu): it has a session
+			return 'signedIn';
+		}
+		if (!ok) return 'unknown';
+		// A page served through the proxy
+		if (this._isProxyHost(finalURL, this._getLoginURL())) return 'signedIn';
+		// Somewhere else: the sign-on the proxy hands over to. Its form may be drawn by a
+		// script, so the address is what counts.
+		return this._isSignInPage(requestedURL, finalURL) ? 'signInNeeded' : 'unknown';
+	};
+
+	/**
+	 * For the card and the settings page: the state of the proxy session, asked of the proxy
+	 * now, and whether the PDF queue is waiting for a sign-in. A session found live ends that
+	 * wait.
+	 *
+	 * @return {Promise<Object>} { state, host, hold }: state as checkSession gives it, the
+	 *     proxy's host name ('' if none is set), and hold as { since, until } or null
+	 */
+	this.getSignInStatus = async function () {
+		let state = await this.checkSession();
+		let worker = Zotero.PDFQueueWorker;
+		if (state == 'signedIn') await worker.resume('check');
+		let hold = worker.getHold();
+		let host = '';
+		try {
+			host = new URL(this.getSignInURL()).host;
+		}
+		catch (e) {}
+		return {
+			state,
+			host,
+			hold: hold && hold.reason == 'signIn' ? { since: hold.since, until: hold.until } : null,
+		};
+	};
+
+	/**
+	 * Tell the user that queued PDFs are waiting for a proxy sign-in: a notification from the
+	 * browser, which stays in the system's notification list if they are away, and the bar on
+	 * the page in front. Both offer Sign In. Shown once per call; the queue decides when a new
+	 * one is due (once for each time it comes to a stop).
+	 */
+	this.announceSignIn = async function () {
+		let text = Zotero.getString('proxySignIn_queueWaiting');
+		this._showSystemNotification(text);
+		// Not awaited: it answers only when the bar is clicked
+		this._notifyLogin(null, text);
+	};
+
+	/**
+	 * Take the browser's notification down, once the sign-in has happened
+	 */
+	this.dismissSignInNotice = function () {
+		try {
+			if (this._hasNotifications()) chrome.notifications.clear(NOTIFICATION_ID, () => void chrome.runtime.lastError);
+		}
+		catch (e) {}
+	};
+
+	this._hasNotifications = function () {
+		return typeof chrome != 'undefined' && !!chrome.notifications;
+	};
+
+	/**
+	 * @return {Boolean} Whether the browser was asked to show it
+	 */
+	this._showSystemNotification = function (message) {
+		if (!this._hasNotifications()) return false;
+		let options = {
+			type: 'basic',
+			iconUrl: Zotero.getExtensionURL('Icon-128.png'),
+			title: Zotero.getString('proxySignIn_title'),
+			message,
+		};
+		// Firefox refuses a notification with either of these
+		if (!Zotero.isFirefox) {
+			options.buttons = [{ title: Zotero.getString('proxySignIn_signIn') }];
+			options.requireInteraction = true;
+		}
+		try {
+			chrome.notifications.create(NOTIFICATION_ID, options, () => void chrome.runtime.lastError);
+			return true;
+		}
+		catch (e) {
+			Zotero.debug(`ProxyPDF: Could not show a notification: ${e}`);
+			return false;
+		}
+	};
+
+	/**
+	 * Must be called while the background script is first evaluated, so that a click on the
+	 * notification wakes a stopped service worker (see Zotero.PDFQueueWorker.listen)
+	 */
+	this.listen = function () {
+		if (!this._hasNotifications()) return;
+		let onClicked = async (id) => {
+			if (id != NOTIFICATION_ID) return;
+			await Zotero.initDeferred.promise;
+			this.dismissSignInNotice();
+			try {
+				await this.openSignIn();
+			}
+			catch (e) {
+				Zotero.debug(`ProxyPDF: Could not open the sign-in page: ${e}`);
+			}
+		};
+		chrome.notifications.onClicked.addListener(onClicked);
+		if (chrome.notifications.onButtonClicked) {
+			chrome.notifications.onButtonClicked.addListener(onClicked);
+		}
+	};
+
+	/**
+	 * Ask the user, on the page in front, to sign in to the proxy. The connector never sees
+	 * their credentials.
+	 *
+	 * @param {Object} [tab] - The tab to show the bar in; the one in front if not given
+	 * @param {String} [text]
+	 */
+	this._notifyLogin = async function (tab, text) {
 		try {
 			let response = await Zotero.Proxies.showNotification(
-				"Library proxy",
-				"Sign in to your library proxy to let the connector download PDFs.",
-				["Sign In"],
+				Zotero.getString('proxySignIn_title'),
+				text || Zotero.getString('proxySignIn_savePrompt'),
+				[Zotero.getString('proxySignIn_signIn')],
 				tab && tab.id
 			);
-			if (response == 0) {
-				let loginHost = new URL(this._getLoginURL()).origin;
-				Zotero.Connector_Browser.openTab(loginHost + "/login", tab);
-			}
+			if (response == 0) await this.openSignIn(tab);
 		}
 		catch (e) {
 			Zotero.debug(`ProxyPDF: Could not show sign-in notification: ${e}`);
 		}
 	};
 };
+
+Zotero.ProxyPDF.listen();

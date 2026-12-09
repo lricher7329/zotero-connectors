@@ -391,6 +391,11 @@ Zotero.Prefs = new function() {
 		"proxyPDF.queue.dailyMax": 50,
 		"proxyPDF.queue.lastRun": 0,
 		"proxyPDF.queue.pausedUntil": 0,
+		"proxyPDF.queue.pausedSince": 0,
+		// A wait for a library-proxy sign-in, and what Zotero was last told is holding the
+		// queue: see pdfQueueWorker.js
+		"proxyPDF.queue.signIn": null,
+		"proxyPDF.queue.holdReported": null,
 		"proxyPDF.queue.day": "",
 		"proxyPDF.queue.dayCount": 0,
 		

@@ -14,7 +14,7 @@
 	},
 	"permissions": [
 		"http://127.0.0.1/*", "https://repo.zotero.org/*", "https://api.zotero.org/*", "http://*/*", "https://*/*",
-		"tabs", "contextMenus", "cookies", "storage", "scripting", "alarms",
+		"tabs", "contextMenus", "cookies", "storage", "scripting", "alarms", "notifications",
 		"webRequest", "webRequestBlocking", "webNavigation", "declarativeNetRequest"
 	],
 	"optional_permissions": ["management", "clipboardWrite"],

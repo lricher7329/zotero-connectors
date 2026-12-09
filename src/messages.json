@@ -438,6 +438,15 @@
 	"preferences_proxyPDF_loginURL_invalid": {
 		"message": "The login URL must start with https:// and include a path, such as /login?url="
 	},
+	"preferences_proxyPDF_signIn_hold": {
+		"message": "The PDF queue has been waiting for this sign-in since $1. It starts again by itself once you have signed in."
+	},
+	"preferences_proxyPDF_signIn_check": {
+		"message": "Check Again"
+	},
+	"preferences_proxyPDF_signIn_note": {
+		"message": "You sign in on your library's own page. Offprint never sees or stores your password."
+	},
 	"preferences_proxyPDF_dailyMax": {
 		"message": "PDFs fetched from the queue per day, at most:"
 	},
@@ -696,6 +705,36 @@
 	"reloadViaProxy": {
 		"message": "Reload via Proxy"
 	},
+	"proxySignIn_title": {
+		"message": "Library proxy sign-in needed"
+	},
+	"proxySignIn_queueWaiting": {
+		"message": "PDFs in the queue are waiting for you to sign in to your library proxy."
+	},
+	"proxySignIn_savePrompt": {
+		"message": "Sign in to your library proxy to let Offprint download PDFs."
+	},
+	"proxySignIn_signIn": {
+		"message": "Sign In"
+	},
+	"proxySignIn_action": {
+		"message": "Sign In to Library Proxy"
+	},
+	"proxySignIn_state_signedIn": {
+		"message": "Library proxy: signed in"
+	},
+	"proxySignIn_state_signInNeeded": {
+		"message": "Library proxy: sign-in needed"
+	},
+	"proxySignIn_state_notConfigured": {
+		"message": "Library proxy: not set up"
+	},
+	"proxySignIn_state_unknown": {
+		"message": "Library proxy: could not check"
+	},
+	"proxySignIn_state_checking": {
+		"message": "Library proxy: checking…"
+	},
 	"goToPublisherWithProxy": {
 		"message": "Go to Publisher with Proxy"
 	},
@@ -739,7 +778,10 @@
 		"message": "Today's limit of $1 PDFs is reached. Fetching starts again at $2."
 	},
 	"pagePanel_hold_paused": {
-		"message": "Fetching is paused until $1, after a sign-in expired or a publisher refused."
+		"message": "Fetching is paused until $1, after publishers refused several downloads in a row."
+	},
+	"pagePanel_hold_signIn": {
+		"message": "Waiting for you to sign in to your library proxy."
 	},
 	"pagePanel_hold_off": {
 		"message": "Automatic PDF fetching is turned off in the settings."

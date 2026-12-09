@@ -723,6 +723,226 @@ describe('ProxyPDF', function () {
 		});
 	});
 
+	describe('library proxy sign-in', function () {
+		const SIGN_IN_URL = 'https://login.proxy.example.edu/login';
+		const FORM = '<html><form action="/login" method="post"><input name="user">'
+			+ '<input name="pass" type="password"></form></html>';
+		const MENU = '<html><h1>Database Menu</h1><a href="/logout">Log out</a></html>';
+
+		/**
+		 * Asks the proxy about its session, with the proxy's answer stubbed.
+		 *
+		 * @param {Object|null} answer - { status, responseURL, html }, { error }, or null if
+		 *     no request is expected
+		 * @param {Object} [prefs]
+		 */
+		async function check(answer, prefs = {}) {
+			return background(async function (answer, prefs, LOGIN_URL) {
+				prefs = Object.assign({ 'proxyPDF.enabled': true, 'proxyPDF.loginURL': LOGIN_URL }, prefs);
+				let requested = [];
+				let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
+					if (name in prefs) return prefs[name];
+					return prefStub.wrappedMethod.apply(this, arguments);
+				});
+				let stubs = [
+					prefStub,
+					sinon.stub(Zotero.HTTP, 'request').callsFake(async function (method, url) {
+						requested.push(`${method} ${url}`);
+						if (!answer) throw new Error(`Unexpected request to ${url}`);
+						if (answer.error) throw new Error(answer.error);
+						return {
+							status: answer.status === undefined ? 200 : answer.status,
+							responseURL: answer.responseURL || url,
+							responseText: answer.html || '',
+							response: answer.html || '',
+						};
+					}),
+					sinon.stub(browser.tabs, 'create').callsFake(async () => {
+						throw new Error('No tab should be opened to ask about the session');
+					}),
+				];
+				try {
+					return { state: await Zotero.ProxyPDF.checkSession(), requested };
+				}
+				finally {
+					stubs.forEach(stub => stub.restore());
+				}
+			}, answer, prefs, LOGIN_URL);
+		}
+
+		it("asks with one request to the proxy's own sign-in page, and no tab", async function () {
+			let { state, requested } = await check({ html: FORM });
+			assert.equal(state, 'signInNeeded');
+			assert.deepEqual(requested, [`GET ${SIGN_IN_URL}`]);
+		});
+
+		it("takes the proxy's sign-in form for a sign-in that is needed", async function () {
+			assert.equal((await check({ html: FORM })).state, 'signInNeeded');
+			// Some proxies serve their own pages from login.<proxy name>
+			assert.equal((await check({
+				responseURL: 'https://login.login.proxy.example.edu/login', html: FORM,
+			})).state, 'signInNeeded');
+			// A form sent with an error status is still a form
+			assert.equal((await check({ status: 401, html: FORM })).state, 'signInNeeded');
+		});
+
+		it("takes a hand-over to the library's sign-on for a sign-in that is needed", async function () {
+			// With its form in the page, as the University of Alberta's is, or drawn by a script
+			for (let html of [FORM, '<html><div id="app"></div><script src="app.js"></script></html>']) {
+				let { state } = await check({ responseURL: 'https://sso.example.edu/authen?url=', html });
+				assert.equal(state, 'signInNeeded');
+			}
+		});
+
+		it("takes the proxy's own page without a form, or a page served through the proxy, for a live session", async function () {
+			assert.equal((await check({ responseURL: 'https://login.proxy.example.edu/menu', html: MENU })).state, 'signedIn');
+			assert.equal((await check({
+				responseURL: 'https://journal-example-org.login.proxy.example.edu/', html: '<html>Journal</html>',
+			})).state, 'signedIn');
+		});
+
+		it("can't tell from a page that sends the browser on, an error, or no answer", async function () {
+			let refresh = '<html><meta http-equiv="refresh" content="0; url=/login?auth=shibboleth"></html>';
+			assert.equal((await check({ html: refresh })).state, 'unknown');
+			assert.equal((await check({ status: 500, html: 'Internal error' })).state, 'unknown');
+			assert.equal((await check({ status: 0, html: 'Failed to fetch' })).state, 'unknown');
+			assert.equal((await check({ error: 'timeout' })).state, 'unknown');
+			assert.equal((await check({ status: 404, responseURL: 'https://sso.example.edu/', html: 'Not found' })).state, 'unknown');
+		});
+
+		it('says so, without a request, when no proxy is set up or the feature is off', async function () {
+			for (let prefs of [
+				{ 'proxyPDF.loginURL': '' },
+				{ 'proxyPDF.loginURL': 'http://login.proxy.example.edu/login?url=' },
+				{ 'proxyPDF.enabled': false },
+			]) {
+				let { state, requested } = await check(null, prefs);
+				assert.equal(state, 'notConfigured', JSON.stringify(prefs));
+				assert.lengthOf(requested, 0);
+			}
+		});
+
+		/**
+		 * Runs a step of the sign-in with the browser and the queue stubbed
+		 */
+		async function signInWith(s, fn) {
+			return background(async function (s, fn, LOGIN_URL) {
+				let created = [], notifications = [], cleared = [], bars = [], watched = [];
+				let prefStub = sinon.stub(Zotero.Prefs, 'get').callsFake(function (name) {
+					if (name == 'proxyPDF.loginURL') return s.loginURL === undefined ? LOGIN_URL : s.loginURL;
+					if (name == 'proxyPDF.enabled') return true;
+					return prefStub.wrappedMethod.apply(this, arguments);
+				});
+				let stubs = [
+					prefStub,
+					sinon.stub(browser.tabs, 'create').callsFake(async (options) => {
+						created.push(options);
+						return { id: 41, windowId: 1 };
+					}),
+					sinon.stub(browser.windows, 'update').resolves(),
+					sinon.stub(chrome.notifications, 'create').callsFake((id, options) => {
+						notifications.push({ id, title: options.title, message: options.message,
+							buttons: (options.buttons || []).map(b => b.title) });
+					}),
+					sinon.stub(chrome.notifications, 'clear').callsFake(id => cleared.push(id)),
+					sinon.stub(Zotero.Proxies, 'showNotification').callsFake(async (title, text, buttons, tabID) => {
+						bars.push({ text, buttons, tabID });
+						// 0 is a click on the bar's first button
+						return s.barAnswer;
+					}),
+					sinon.stub(Zotero.PDFQueueWorker, 'onSignInOpened').callsFake(tab => watched.push(tab.id)),
+					sinon.stub(Zotero.PDFQueueWorker, 'resume').callsFake(async () => !!s.hold),
+					sinon.stub(Zotero.PDFQueueWorker, 'getHold').callsFake(() => s.hold || null),
+					sinon.stub(Zotero.ProxyPDF, 'checkSession').callsFake(async () => s.session || 'signInNeeded'),
+				];
+				try {
+					let result = await eval(`(${fn})`)();
+					// The bar's answer is acted on after the call returns
+					await new Promise(resolve => setTimeout(resolve, 20));
+					return {
+						result, created, notifications, cleared, bars, watched,
+						resumed: Zotero.PDFQueueWorker.resume.args.map(a => a[0]),
+					};
+				}
+				finally {
+					stubs.forEach(stub => stub.restore());
+				}
+			}, s, fn.toString(), LOGIN_URL);
+		}
+
+		it("opens the proxy's own sign-in page in a tab in front, and has the queue watch it", async function () {
+			let { result, created, watched } = await signInWith({}, () => Zotero.ProxyPDF.openSignIn({ id: 7, index: 2 }));
+			assert.isTrue(result);
+			assert.deepEqual(created, [{ url: SIGN_IN_URL, active: true, index: 3, openerTabId: 7 }]);
+			assert.deepEqual(watched, [41]);
+
+			// From a notification there is no tab to open it beside
+			({ created } = await signInWith({}, () => Zotero.ProxyPDF.openSignIn()));
+			assert.deepEqual(created, [{ url: SIGN_IN_URL, active: true }]);
+		});
+
+		it('opens nothing when no proxy is set up', async function () {
+			let { result, created } = await signInWith({ loginURL: '' }, () => Zotero.ProxyPDF.openSignIn());
+			assert.isFalse(result);
+			assert.lengthOf(created, 0);
+		});
+
+		it('announces a waiting queue with one notification and the bar on the page, each with Sign In', async function () {
+			let { notifications, bars, created } = await signInWith({}, () => Zotero.ProxyPDF.announceSignIn());
+			assert.deepEqual(notifications, [{
+				id: 'proxy-sign-in',
+				title: 'Library proxy sign-in needed',
+				message: 'PDFs in the queue are waiting for you to sign in to your library proxy.',
+				buttons: ['Sign In'],
+			}]);
+			assert.lengthOf(bars, 1);
+			assert.deepEqual(bars[0].buttons, ['Sign In']);
+			assert.equal(bars[0].text, notifications[0].message);
+			// Nothing opens until the user asks
+			assert.lengthOf(created, 0);
+		});
+
+		it('opens the sign-in page when Sign In is clicked on the bar', async function () {
+			let { created } = await signInWith({ barAnswer: 0 }, () => Zotero.ProxyPDF.announceSignIn());
+			assert.deepEqual(created, [{ url: SIGN_IN_URL, active: true }]);
+		});
+
+		it('takes the notification down', async function () {
+			let { cleared } = await signInWith({}, () => Zotero.ProxyPDF.dismissSignInNotice());
+			assert.deepEqual(cleared, ['proxy-sign-in']);
+		});
+
+		it('tells the card and the settings the state, and whether the queue is waiting', async function () {
+			let hold = { reason: 'signIn', since: 1000, until: 2000 };
+			let { result, resumed } = await signInWith({ hold }, () => Zotero.ProxyPDF.getSignInStatus());
+			assert.deepEqual(result, {
+				state: 'signInNeeded', host: 'login.proxy.example.edu', hold: { since: 1000, until: 2000 },
+			});
+			assert.deepEqual(resumed, []);
+
+			// A pause for another reason is not a wait for a sign-in
+			({ result } = await signInWith(
+				{ hold: { reason: 'paused', until: 2000 } }, () => Zotero.ProxyPDF.getSignInStatus()
+			));
+			assert.isNull(result.hold);
+		});
+
+		it('has the queue carry on when the session is found live', async function () {
+			let { result, resumed } = await signInWith({ session: 'signedIn' }, () => Zotero.ProxyPDF.getSignInStatus());
+			assert.equal(result.state, 'signedIn');
+			assert.deepEqual(resumed, ['check']);
+		});
+
+		it('asks on the page being saved when a save meets an expired session', async function () {
+			let { bars, notifications } = await signInWith({}, () => Zotero.ProxyPDF._notifyLogin({ id: 7, index: 2 }));
+			assert.deepEqual(bars, [{
+				text: 'Sign in to your library proxy to let Offprint download PDFs.', buttons: ['Sign In'], tabID: 7,
+			}]);
+			// The browser's notification is for the queue, which has no page of its own
+			assert.lengthOf(notifications, 0);
+		});
+	});
+
 	describe('Preferences', function () {
 		var tab = new Tab();
 
@@ -748,6 +968,57 @@ describe('ProxyPDF', function () {
 				};
 			});
 			assert.deepEqual(pane, { proxySettings: true, enabled: true, loginURL: '' });
+		});
+
+		it('says no proxy is set up, and offers no sign-in, without a login URL', async function () {
+			let row = await tab.run(function () {
+				let state = document.querySelector('#proxyPDF-signIn-state');
+				return {
+					state: state?.dataset.state,
+					text: state?.textContent,
+					signIn: document.querySelector('#proxyPDF-signIn-button')?.disabled,
+					check: document.querySelector('#proxyPDF-signIn-check')?.disabled,
+				};
+			});
+			assert.deepEqual(row, { state: 'notConfigured', text: 'Library proxy: not set up', signIn: true, check: true });
+		});
+
+		it('shows the session and a waiting queue, and opens the sign-in page on a click', async function () {
+			let since = new Date(2026, 11, 9, 10, 42).getTime();
+			await background(function (since) {
+				sinon.stub(Zotero.ProxyPDF, 'getSignInStatus').resolves({
+					state: 'signInNeeded', host: 'login.proxy.example.edu', hold: { since, until: since + 1800000 },
+				});
+				sinon.stub(Zotero.ProxyPDF, 'openSignIn').resolves(true);
+			}, since);
+			try {
+				// Coming back to the settings tab asks again
+				await tab.run(() => { document.dispatchEvent(new Event('visibilitychange')); });
+				await delay(200);
+				let row = await tab.run(function () {
+					let button = document.querySelector('#proxyPDF-signIn-button');
+					let seen = {
+						state: document.querySelector('#proxyPDF-signIn-state').textContent,
+						hold: document.querySelector('#proxyPDF-signIn-hold')?.textContent,
+						label: button.value,
+						disabled: button.disabled,
+					};
+					button.click();
+					return seen;
+				});
+				await delay(100);
+				assert.equal(row.state, 'Library proxy: sign-in needed');
+				assert.match(row.hold, /^The PDF queue has been waiting for this sign-in since 10:42/);
+				assert.equal(row.label, 'Sign In to Library Proxy');
+				assert.isFalse(row.disabled);
+				assert.equal(await background(() => Zotero.ProxyPDF.openSignIn.callCount), 1);
+			}
+			finally {
+				await background(function () {
+					Zotero.ProxyPDF.getSignInStatus.restore();
+					Zotero.ProxyPDF.openSignIn.restore();
+				});
+			}
 		});
 
 		it('saves the login URL so the background can use it', async function () {
