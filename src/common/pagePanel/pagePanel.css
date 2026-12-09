@@ -104,6 +104,30 @@ html, body {
 	overflow-wrap: anywhere;
 }
 
+/* Queued PDFs are waiting for a library-proxy sign-in */
+#sign-in-notice {
+	margin-bottom: 6px;
+	font-size: 12px;
+	color: #8a4b00;
+}
+
+#sign-in-notice[hidden], #proxy-row[hidden] {
+	display: none;
+}
+
+/* The proxy session's state, in the settings the gear opens */
+#proxy-row {
+	margin-bottom: 6px;
+}
+
+#proxy-state.signedIn {
+	color: #2e7d32;
+}
+
+#proxy-state.signInNeeded {
+	color: #8a4b00;
+}
+
 #primary {
 	display: block;
 	width: 100%;

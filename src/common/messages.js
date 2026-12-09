@@ -299,6 +299,8 @@ var MESSAGES = {
 	ProxyPDF: {
 		canResolve: true,
 		resolve: true,
+		openSignIn: true,
+		getSignInStatus: true,
 	},
 	PagePanel: {
 		getStatus: {

@@ -34,10 +34,13 @@ Zotero.PagePanel = new function () {
 	const BADGES = {
 		hasPDF: { text: '✓', color: '#2e7d32', string: 'pagePanel_inLibraryWithPDF' },
 		noPDF: { text: '•', color: '#b26a00', string: 'pagePanel_inLibraryNoPDF' },
+		// The PDF queue is waiting for a library-proxy sign-in. Shown on every tab, in place
+		// of the article's own badge, until the wait is over.
+		signIn: { text: '!', color: '#c62828', string: 'proxySignIn_title' },
 	};
 
 	// Changed with each change to the card, so a report shows which build is running
-	const BUILD = '2026-12-03 card-12';
+	const BUILD = '2026-12-09 card-13';
 
 	// The settings the card's gear offers, and the preferences behind them
 	const SETTINGS = {
@@ -142,9 +145,15 @@ Zotero.PagePanel = new function () {
 		let badge = this._getBadge(status);
 		try {
 			await Zotero.Connector_Browser._action('setBadgeText', { tabId: tab.id, text: badge ? badge.text : '' });
+			let title = await browser.action.getTitle({ tabId: tab.id });
+			// A sign-in that has since happened leaves its words on the button's title
+			let stale = ` (${Zotero.getString(BADGES.signIn.string)})`;
+			if (badge != BADGES.signIn && title.includes(stale)) {
+				title = title.replace(stale, '');
+				await Zotero.Connector_Browser._action('setTitle', { tabId: tab.id, title });
+			}
 			if (badge) {
 				await Zotero.Connector_Browser._action('setBadgeBackgroundColor', { tabId: tab.id, color: badge.color });
-				let title = await browser.action.getTitle({ tabId: tab.id });
 				let label = Zotero.getString(badge.string);
 				if (!title.includes(label)) {
 					await Zotero.Connector_Browser._action('setTitle', { tabId: tab.id, title: `${title} (${label})` });
@@ -157,9 +166,34 @@ Zotero.PagePanel = new function () {
 	};
 
 	/**
+	 * Show, or take away, the sign that the PDF queue is waiting for a library-proxy sign-in:
+	 * a badge on the toolbar button whichever tab is in front. It doesn't depend on the card
+	 * being turned on.
+	 */
+	this.showSignInBadge = async function (on) {
+		// For tabs that have no badge of their own
+		await Zotero.Connector_Browser._action('setBadgeText', { text: on ? BADGES.signIn.text : '' });
+		if (on) {
+			await Zotero.Connector_Browser._action('setBadgeBackgroundColor', { color: BADGES.signIn.color });
+		}
+		// The tabs in front have a badge of their own, or an empty one, which hides that.
+		// Other tabs are brought up to date when they come to the front.
+		let tabs = [];
+		try {
+			tabs = await browser.tabs.query({ active: true });
+		}
+		catch (e) {}
+		for (let tab of tabs) {
+			let cached = this._cache.get(tab.id);
+			let known = cached && cached.url == (tab.url || tab.pendingUrl || '');
+			await this._setBadge(tab, known ? cached.status : null);
+		}
+	};
+
+	/**
 	 * What the card on the page needs to draw itself
 	 *
-	 * @return {Promise<Object>} { show, status, hasProxy, collapsed }
+	 * @return {Promise<Object>} { show, status, signInNeeded, hasProxy, collapsed }
 	 */
 	this.getPanel = async function (options, tab) {
 		// A click on the toolbar button asks for the card even on a site where it is hidden
@@ -169,9 +203,14 @@ Zotero.PagePanel = new function () {
 		}
 		let status = await this.getStatus(options, tab);
 		this._setBadge(tab, status);
+		// The status may be a kept answer; what holds the queue is always asked afresh
+		let hold = Zotero.PDFQueueWorker.getHold();
+		if (status.queueStatus == 'queued') status = Object.assign({}, status, { queueHold: hold });
 		return {
 			show: !!(status.doi || status.pmid),
 			status,
+			// The queue is waiting for a library-proxy sign-in, whatever this page's article
+			signInNeeded: !!(hold && hold.reason == 'signIn'),
 			hasProxy: !!(Zotero.Prefs.get('proxyPDF.enabled') && Zotero.ProxyPDF._getLoginURL()),
 			collapsed: !!Zotero.Prefs.get('panel.collapsed'),
 			thumbnail: !!Zotero.Prefs.get('panel.thumbnail'),
@@ -465,6 +504,8 @@ Zotero.PagePanel = new function () {
 	 * @return {Object|null} { text, color, string } for the toolbar badge, or null for none
 	 */
 	this._getBadge = function (status) {
+		let hold = Zotero.PDFQueueWorker.getHold();
+		if (hold && hold.reason == 'signIn') return BADGES.signIn;
 		if (!status || !status.inLibrary) return null;
 		return status.hasPDF ? BADGES.hasPDF : BADGES.noPDF;
 	};

@@ -39,6 +39,9 @@
 	let pollTimer = null;
 	let message = '';
 	let settingsOpen = false;
+	// What the proxy last said about its session, asked when the settings are opened:
+	// 'checking', or a state from Zotero.ProxyPDF.checkSession
+	let proxyState = '';
 	// The item's collections and tags while the picker is open: see Zotero.PagePanel.filing
 	let filing = null;
 	let filingFor = null;
@@ -68,7 +71,7 @@
 	 * What to draw for a status. Pure, so it can be tested without a page.
 	 *
 	 * @return {Object} { label, tone, primary, primaryLabel, canOpen, canSaveAgain, detail }
-	 *     primary is one of 'save', 'open', 'getPDF', 'retryPDF' or null
+	 *     primary is one of 'save', 'open', 'getPDF', 'retryPDF', 'signIn' or null
 	 */
 	function describe(status, waiting) {
 		if (status.online === false) {
@@ -99,6 +102,16 @@
 			// A PDF that is waiting its turn says so, with its place and any reason the
 			// queue is standing still.
 			let fetching = status.queueStatus == 'fetching' || status.queueStatus != 'queued';
+			if (!fetching && status.queueHold && status.queueHold.reason == 'signIn') {
+				// The one thing that gets this PDF moving is the reader's to do, so it is the
+				// button
+				return Object.assign(common, {
+					label: `${held} · ${getString('pdfQueued')}`,
+					primary: 'signIn',
+					primaryLabel: Zotero.getString('proxySignIn_action'),
+					detail: `${describePlace(status)}. ${describeHold(status.queueHold)}`,
+				});
+			}
 			return Object.assign(common, {
 				label: `${held} · ${getString(fetching ? 'pdfFetching' : 'pdfQueued')}`,
 				primary: 'getPDF',
@@ -140,6 +153,7 @@
 			? new Date(hold.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 			: '';
 		if (hold.reason == 'dailyLimit') return getString('hold_dailyLimit', [hold.max, time]);
+		if (hold.reason == 'signIn') return getString('hold_signIn');
 		if (hold.reason == 'paused') return getString('hold_paused', [time]);
 		if (hold.reason == 'off') return getString('hold_off');
 		return '';
@@ -166,7 +180,11 @@
 			save: getString(view.busy || saving ? 'saving' : 'save'),
 			getPDF: view.primaryLabel || getString(view.busy ? 'pdfFetching' : 'getPDF'),
 			retryPDF: getString('tryAgain'),
+			signIn: view.primaryLabel,
 		}[view.primary] || '';
+		// Queued PDFs are waiting for a library-proxy sign-in: said on every article's card,
+		// unless this card's own button already says it
+		el.signInNotice.hidden = !panel.signInNeeded || view.primary == 'signIn';
 
 		// With the PDF's key the PDF is the main action and the item in the library a link;
 		// an older plugin gives no key, and the item is all there is to open
@@ -185,6 +203,9 @@
 		el.open.textContent = getString(canOpenPDF ? 'showInLibrary' : 'openInZotero');
 		if (view.canOpen) el.open.href = 'zotero://select/library/items/' + status.itemKey;
 		el.settings.hidden = !settingsOpen;
+		el.proxyRow.hidden = !panel.hasProxy;
+		el.proxyState.textContent = proxyState ? Zotero.getString('proxySignIn_state_' + proxyState) : '';
+		el.proxyState.className = proxyState || '';
 		el.siteHidden.textContent = getString(panel.siteHidden ? 'showOnSite' : 'hideOnSite');
 		el.filingToggle.hidden = !(status.inLibrary && status.plugin !== false);
 		// The picker belongs to one item; a different one on screen closes it
@@ -255,6 +276,7 @@
 		pollUntil = Date.now() + POLL_TIME;
 		clearTimeout(pollTimer);
 		let tick = async () => {
+			pollTimer = null;
 			await refresh(true).catch(() => {});
 			let queued = panel.status.queueStatus == 'queued' || panel.status.queueStatus == 'fetching';
 			if ((waitingFor || queued) && Date.now() < pollUntil) {
@@ -355,6 +377,47 @@
 			waitingFor = null;
 			render();
 		}
+	}
+
+	/**
+	 * Open the library proxy's sign-in page, and keep asking until the queue moves again
+	 */
+	async function signIn() {
+		message = '';
+		await Zotero.ProxyPDF.openSignIn();
+		watchSignIn();
+	}
+
+	function watchSignIn() {
+		// A queued PDF is already being asked after
+		if (waitingFor || pollTimer) return;
+		let until = Date.now() + POLL_TIME;
+		let tick = async () => {
+			pollTimer = null;
+			await refresh(false).catch(() => {});
+			if (!panel.signInNeeded) {
+				// Signed in: this article's PDF, if it is waiting, is now on its way
+				if (panel.status.queueStatus == 'queued') poll('pdf');
+			}
+			else if (Date.now() < until) {
+				pollTimer = setTimeout(tick, POLL_INTERVAL);
+			}
+		};
+		pollTimer = setTimeout(tick, POLL_INTERVAL);
+	}
+
+	/**
+	 * Ask the proxy whether it has a session, for the line in the card's settings. Only when
+	 * the settings are opened: viewing a page sends nothing to the proxy.
+	 */
+	async function checkProxy() {
+		if (!panel.hasProxy) return;
+		proxyState = 'checking';
+		render();
+		let answer = await Zotero.ProxyPDF.getSignInStatus().catch(() => null);
+		proxyState = (answer && answer.state) || 'unknown';
+		// A session found live ends the queue's wait
+		await refresh(false).catch(() => render());
 	}
 
 	async function getPDF() {
@@ -577,6 +640,9 @@
 			['siteHidden', 'site-hidden'], ['filingToggle', 'filing-toggle'], ['filing', 'filing'], ['collections', 'collections'],
 			['tags', 'tags'], ['addTags', 'add-tags'],
 			['suggestions', 'tag-suggestions'], ['progress', 'progress'], ['filingMessage', 'filing-message'],
+			['signInNotice', 'sign-in-notice'], ['signInNoticeText', 'sign-in-notice-text'],
+			['signInNow', 'sign-in-now'], ['proxyRow', 'proxy-row'], ['proxyState', 'proxy-state'],
+			['proxySignIn', 'proxy-sign-in'],
 		]) {
 			el[name] = document.getElementById(id);
 		}
@@ -591,6 +657,10 @@
 		el.saveAgain.textContent = getString('saveAgain');
 		el.publisherProxy.textContent = Zotero.getString('goToPublisherWithProxy');
 		el.publisher.textContent = Zotero.getString('goToPublisher');
+		el.signInNoticeText.textContent = Zotero.getString('proxySignIn_queueWaiting');
+		// The words beside each of these already name the proxy
+		el.signInNow.textContent = Zotero.getString('proxySignIn_signIn');
+		el.proxySignIn.textContent = Zotero.getString('proxySignIn_signIn');
 
 		el.collapse.addEventListener('click', () => setCollapsed(!panel.collapsed));
 		el.status.addEventListener('click', () => panel.collapsed && setCollapsed(false));
@@ -605,7 +675,10 @@
 			if (settingsOpen) filing = null;
 			panel.collapsed = false;
 			render();
+			if (settingsOpen) checkProxy();
 		});
+		el.signInNow.addEventListener('click', signIn);
+		el.proxySignIn.addEventListener('click', signIn);
 		for (let name of ['autoPDF', 'showCard']) {
 			el[name].addEventListener('change', () => {
 				panel.settings = Object.assign({}, panel.settings, { [name]: el[name].checked });
@@ -617,6 +690,7 @@
 			let action = el.primary.dataset.action;
 			if (action == 'save') save();
 			else if (action == 'getPDF' || action == 'retryPDF') getPDF();
+			else if (action == 'signIn') signIn();
 		});
 		el.saveAgain.addEventListener('click', save);
 		el.filingToggle.addEventListener('click', toggleFiling);

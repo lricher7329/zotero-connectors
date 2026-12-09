@@ -893,6 +893,9 @@ Zotero.Connector_Browser = new function() {
 		"zotero-context-menu-publisher": function (info, tab) {
 			return Zotero.ProxyPDF.openPublisherPage(tab, false);
 		},
+		"zotero-context-menu-proxy-sign-in": function (info, tab) {
+			return Zotero.ProxyPDF.openSignIn(tab);
+		},
 		"zotero-context-menu-preferences": function () {
 			browser.tabs.create({url: browser.runtime.getURL('preferences/preferences.html')});
 		},
@@ -1133,6 +1136,14 @@ Zotero.Connector_Browser = new function() {
 			title: Zotero.getString('goToPublisher'),
 			contexts: ['page', ...buttonContext]
 		});
+		// Offprint, 2026-12-09: the library's own sign-in page, for a session that has expired
+		if (Zotero.ProxyPDF._getLoginURL()) {
+			browser.contextMenus.create({
+				id: "zotero-context-menu-proxy-sign-in",
+				title: Zotero.getString('proxySignIn_action'),
+				contexts: ['page', ...buttonContext]
+			});
+		}
 	}
 
 	function _showCopyUnproxiedURLCopyContextMenuItem(url) {

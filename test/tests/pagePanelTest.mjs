@@ -23,7 +23,7 @@
 */
 
 import { readFileSync } from 'fs';
-import { Tab, background, getExtensionURL } from '../support/utils.mjs';
+import { Tab, background, getExtensionURL, delay } from '../support/utils.mjs';
 
 const TAB = { id: 7, url: 'https://www.nejm.org/doi/full/10.1056/NEJMoa0900854' };
 
@@ -39,6 +39,8 @@ const TAB = { id: 7, url: 'https://www.nejm.org/doi/full/10.1056/NEJMoa0900854' 
  * @param {Object} [s.prefs]
  * @param {String} [s.loginURL] - The library proxy's login link, if one is set
  * @param {Boolean} [s.hasCard] - Whether the page says it has a card (default true)
+ * @param {String} [s.title] - The toolbar button's title before the calls
+ * @param {Object[]} [s.activeTabs] - The tabs in front, in place of the browser's own
  * @param {Array} s.steps - [method, ...args] calls on Zotero.PagePanel, in order
  */
 async function run(s) {
@@ -51,6 +53,8 @@ async function run(s) {
 		}, s.prefs || {});
 		let calls = [];
 		let button = {};
+		// Each badge as it was set: for one tab, or for every tab without its own
+		let badges = [];
 		let stubs = [
 			sinon.stub(Zotero.Prefs, 'get').callsFake(name => prefs[name]),
 			sinon.stub(Zotero.Prefs, 'set').callsFake((name, value) => { prefs[name] = value; }),
@@ -74,17 +78,21 @@ async function run(s) {
 			}),
 			sinon.stub(Zotero.PDFQueueWorker, 'tick').callsFake(async () => calls.push(['tick'])),
 			sinon.stub(browser.action, 'setIcon').callsFake(async o => { button.icon = o.path[32]; }),
-			sinon.stub(browser.action, 'setBadgeText').callsFake(async o => { button.text = o.text; }),
+			sinon.stub(browser.action, 'setBadgeText').callsFake(async (o) => {
+				button.text = o.text;
+				badges.push([o.tabId === undefined ? 'all' : o.tabId, o.text]);
+			}),
 			sinon.stub(browser.action, 'setBadgeBackgroundColor').callsFake(async o => { button.color = o.color; }),
-			sinon.stub(browser.action, 'getTitle').resolves('Save to Zotero'),
+			sinon.stub(browser.action, 'getTitle').resolves(s.title || 'Save to Zotero'),
 			sinon.stub(browser.action, 'setTitle').callsFake(async o => { button.title = o.title; }),
 		];
+		if (s.activeTabs) stubs.push(sinon.stub(browser.tabs, 'query').resolves(s.activeTabs));
 		try {
 			let results = [];
 			for (let [method, ...args] of s.steps) {
 				results.push(await panel[method](...args));
 			}
-			return { results, calls, button, prefs };
+			return { results, calls, button, badges, prefs };
 		}
 		finally {
 			stubs.forEach(stub => stub.restore());
@@ -228,6 +236,51 @@ describe('PagePanel', function () {
 			assert.deepEqual(button, {});
 			assert.deepEqual(calls, []);
 		});
+
+		it('shows that the PDF queue is waiting for a sign-in, whatever the page', async function () {
+			let prefs = { 'proxyPDF.queue.signIn': { since: Date.now() - 60000, retryAt: Date.now() + 60000, retries: 0 } };
+			for (let s of [{ answer: HELD }, { answer: { inLibrary: false } }, { offline: true }]) {
+				let { button } = await run(Object.assign({ prefs, steps: [['updateToolbar', TAB]] }, s));
+				assert.equal(button.text, '!', JSON.stringify(s));
+				assert.equal(button.color, '#c62828');
+				assert.equal(button.title, 'Save to Zotero (Library proxy sign-in needed)');
+			}
+		});
+
+		it("goes back to the article's own badge once the sign-in is seen", async function () {
+			// Lifted, and kept only in case it turns out not to be over
+			let prefs = { 'proxyPDF.queue.signIn': { since: 1000, retryAt: 2000, retries: 0, lifted: Date.now() } };
+			let title = 'Save to Zotero (Library proxy sign-in needed)';
+			let { button } = await run({ answer: HELD, prefs, title, steps: [['updateToolbar', TAB]] });
+			assert.equal(button.text, '✓');
+			assert.equal(button.title, 'Save to Zotero (In Library, with PDF)');
+
+			({ button } = await run({ answer: { inLibrary: false }, prefs, title, steps: [['updateToolbar', TAB]] }));
+			assert.equal(button.text, '');
+			assert.equal(button.title, 'Save to Zotero');
+		});
+
+		it('puts the sign-in badge on every tab at once, and takes it off again', async function () {
+			let hold = { since: Date.now(), retryAt: Date.now() + 60000, retries: 0 };
+			let { badges, button } = await run({
+				prefs: { 'proxyPDF.queue.signIn': hold, 'panel.enabled': false },
+				activeTabs: [TAB], steps: [['showSignInBadge', true]],
+			});
+			// Tabs without a badge of their own, then the tab in front, which has one
+			assert.deepEqual(badges, [['all', '!'], [TAB.id, '!']]);
+			assert.equal(button.color, '#c62828');
+
+			({ badges } = await run({ activeTabs: [TAB], steps: [['showSignInBadge', false]] }));
+			assert.deepEqual(badges, [['all', ''], [TAB.id, '']]);
+		});
+
+		it("gives the tab in front its article's badge back when the sign-in badge comes off", async function () {
+			let { badges } = await run({
+				answer: HELD, page: { doi: '10.1056/NEJMoa0900854' }, activeTabs: [TAB],
+				steps: [['getStatus', {}, TAB], ['showSignInBadge', false]],
+			});
+			assert.deepEqual(badges, [['all', ''], [TAB.id, '✓']]);
+		});
 	});
 
 	describe('card', function () {
@@ -239,6 +292,28 @@ describe('PagePanel', function () {
 			assert.include(results[0], { show: true, hasProxy: true, collapsed: false });
 			assert.equal(results[0].status.itemKey, 'ABCD1234');
 			assert.deepEqual(results[0].settings, { autoPDF: true, showCard: true });
+		});
+
+		it('says when the queue is waiting for a sign-in, and gives a queued article the reason', async function () {
+			let hold = { since: 1000, retryAt: Date.now() + 60000, retries: 0 };
+			let queued = Object.assign({}, HELD, { hasPDF: false, queueStatus: 'queued' });
+			let page = { doi: '10.1056/NEJMoa0900854' };
+			let { results } = await run({
+				answer: queued, page, prefs: { 'proxyPDF.queue.signIn': hold }, steps: [['getPanel', {}, TAB]],
+			});
+			assert.isTrue(results[0].signInNeeded);
+			assert.deepEqual(results[0].status.queueHold, { reason: 'signIn', since: 1000, until: hold.retryAt });
+
+			// Said on any article's card, since the sign-in is not about the article
+			({ results } = await run({
+				answer: HELD, page, prefs: { 'proxyPDF.queue.signIn': hold }, steps: [['getPanel', {}, TAB]],
+			}));
+			assert.isTrue(results[0].signInNeeded);
+			assert.notProperty(results[0].status, 'queueHold');
+
+			({ results } = await run({ answer: queued, page, steps: [['getPanel', {}, TAB]] }));
+			assert.isFalse(results[0].signInNeeded);
+			assert.isNull(results[0].status.queueHold);
 		});
 
 		it('is not offered without an identifier, on a hidden site, or when turned off', async function () {
@@ -418,6 +493,8 @@ describe('PagePanel', function () {
 						saveAgain: shown('save-again'),
 						publisherProxy: shown('publisher-proxy'),
 						publisher: shown('publisher'),
+						signInNotice: shown('sign-in-notice')
+							? document.getElementById('sign-in-notice-text').textContent : null,
 					};
 				});
 				// Anything that needs the stubs still in place is looked at here
@@ -568,6 +645,69 @@ describe('PagePanel', function () {
 			assert.equal(card.detail, 'Automatic PDF fetching is turned off in the settings.');
 		});
 
+		it('offers the sign-in when a queued PDF is waiting for it', async function () {
+			let queued = Object.assign({}, STATUS, HELD, {
+				hasPDF: false, queueStatus: 'queued', queuePosition: 1, queueWaiting: 11,
+				queueHold: { reason: 'signIn', since: 1000, until: 2000 },
+			});
+			let card = await show(queued, { signInNeeded: true });
+			assert.equal(card.status, 'In Library · PDF queued');
+			assert.equal(card.primary, 'signIn');
+			assert.equal(card.primaryText, 'Sign In to Library Proxy');
+			assert.isFalse(card.busy);
+			assert.equal(card.detail, 'Queued · next in line. Waiting for you to sign in to your library proxy.');
+			// The button says it, so the line for other articles' cards is left out
+			assert.isNull(card.signInNotice);
+		});
+
+		it("says on any article's card that the queue is waiting for a sign-in", async function () {
+			let card = await show(Object.assign({}, STATUS, HELD), { signInNeeded: true });
+			assert.equal(card.status, 'In Library · PDF ✓');
+			assert.equal(card.signInNotice, 'PDFs in the queue are waiting for you to sign in to your library proxy.');
+
+			card = await show(Object.assign({}, STATUS, HELD));
+			assert.isNull(card.signInNotice);
+		});
+
+		it('opens the sign-in page from the card, and carries on once the queue is free', async function () {
+			this.timeout(15000);
+			let queued = Object.assign({}, STATUS, HELD, {
+				hasPDF: false, queueStatus: 'queued', queuePosition: 1, queueWaiting: 11,
+				queueHold: { reason: 'signIn', since: 1000, until: 2000 },
+			});
+			let seen = await show(queued, { signInNeeded: true }, {}, async function () {
+				await background(function () {
+					sinon.stub(Zotero.ProxyPDF, 'openSignIn').resolves(true);
+				});
+				try {
+					await tab.runInPage(() => document.getElementById('primary').click());
+					await delay(100);
+					let opened = await background(() => Zotero.ProxyPDF.openSignIn.callCount);
+					// The sign-in is seen: the next look finds nothing holding the queue
+					await background(function (status) {
+						Zotero.PagePanel.getPanel.resolves({
+							show: true, hasProxy: true, collapsed: false, signInNeeded: false, status,
+						});
+					}, Object.assign({}, queued, { queueHold: null }));
+					let primary = await tab.runInPage(async function () {
+						let button = document.getElementById('primary');
+						let until = Date.now() + 10000;
+						while (Date.now() < until && button.dataset.action == 'signIn') {
+							await new Promise(resolve => setTimeout(resolve, 100));
+						}
+						return { action: button.dataset.action || null, text: button.textContent, busy: button.disabled };
+					});
+					return { opened, primary };
+				}
+				finally {
+					await background(() => Zotero.ProxyPDF.openSignIn.restore());
+				}
+			});
+			assert.equal(seen.opened, 1);
+			assert.equal(seen.primary.text, 'Queued · next in line');
+			assert.isTrue(seen.primary.busy);
+		});
+
 		it('gives the reason when the PDF was not found', async function () {
 			let card = await show(Object.assign({}, STATUS, HELD, {
 				hasPDF: false, queueStatus: 'failed', lastError: 'No PDF link on journals.lww.com',
@@ -590,6 +730,58 @@ describe('PagePanel', function () {
 				};
 			});
 			assert.deepEqual(settings, { shown: true, autoPDF: false, showCard: true });
+		});
+
+		it("shows the library proxy's session under the gear, with a way to sign in", async function () {
+			let seen = await show(Object.assign({}, STATUS, HELD), {}, {}, async function () {
+				await background(function () {
+					sinon.stub(Zotero.ProxyPDF, 'getSignInStatus').resolves({
+						state: 'signInNeeded', host: 'login.proxy.example.edu', hold: null,
+					});
+					sinon.stub(Zotero.ProxyPDF, 'openSignIn').resolves(true);
+				});
+				try {
+					// Nothing is asked of the proxy until the settings are opened
+					let before = await background(() => Zotero.ProxyPDF.getSignInStatus.callCount);
+					await tab.runInPage(() => document.getElementById('gear').click());
+					await delay(200);
+					let row = await tab.runInPage(function () {
+						let node = document.getElementById('proxy-row');
+						let button = document.getElementById('proxy-sign-in');
+						let row = {
+							shown: !node.hidden && node.getClientRects().length > 0,
+							state: document.getElementById('proxy-state').textContent,
+							button: button.textContent,
+						};
+						button.click();
+						return row;
+					});
+					await delay(100);
+					row.before = before;
+					row.asked = await background(() => Zotero.ProxyPDF.getSignInStatus.callCount);
+					row.opened = await background(() => Zotero.ProxyPDF.openSignIn.callCount);
+					return row;
+				}
+				finally {
+					await background(function () {
+						Zotero.ProxyPDF.getSignInStatus.restore();
+						Zotero.ProxyPDF.openSignIn.restore();
+					});
+				}
+			});
+			assert.deepEqual(seen, {
+				shown: true, state: 'Library proxy: sign-in needed', button: 'Sign In', before: 0, asked: 1, opened: 1,
+			});
+		});
+
+		it('offers no sign-in under the gear without a proxy', async function () {
+			await show(Object.assign({}, STATUS, HELD), { hasProxy: false });
+			let shown = await tab.runInPage(function () {
+				document.getElementById('gear').click();
+				let node = document.getElementById('proxy-row');
+				return !node.hidden && node.getClientRects().length > 0;
+			});
+			assert.isFalse(shown);
 		});
 
 		it('files a held paper into collections and adds tags', async function () {

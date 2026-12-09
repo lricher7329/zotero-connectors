@@ -470,10 +470,54 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 			enabled: Zotero.Prefs.get('proxyPDF.enabled'),
 			loginURL: Zotero.Prefs.get('proxyPDF.loginURL') || '',
 			dailyMax: Zotero.Prefs.get('proxyPDF.queue.dailyMax'),
+			// The proxy session, as Zotero.ProxyPDF.checkSession gives it, or 'checking'
+			session: 'checking',
+			// { since, until } while the PDF queue waits for a sign-in
+			hold: null,
 		};
 		this.handleEnabledChange = this.handleEnabledChange.bind(this);
 		this.handleLoginURLChange = this.handleLoginURLChange.bind(this);
 		this.handleDailyMaxChange = this.handleDailyMaxChange.bind(this);
+		this.checkSignIn = this.checkSignIn.bind(this);
+		this.handleSignIn = this.handleSignIn.bind(this);
+		this.handleVisibilityChange = this.handleVisibilityChange.bind(this);
+	}
+	
+	componentDidMount() {
+		this.checkSignIn();
+		// Coming back to this tab from the sign-in page
+		document.addEventListener('visibilitychange', this.handleVisibilityChange);
+	}
+	
+	componentWillUnmount() {
+		this.unmounted = true;
+		document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+	}
+	
+	handleVisibilityChange() {
+		if (!document.hidden) this.checkSignIn();
+	}
+	
+	/**
+	 * Ask the proxy whether it has a session for this browser (one request to its sign-in
+	 * page, made by the background). Added 2026-12-09.
+	 */
+	async checkSignIn() {
+		let status = null;
+		try {
+			status = await Zotero.ProxyPDF.getSignInStatus();
+		}
+		catch (e) {}
+		if (this.unmounted) return;
+		this.setState({
+			session: (status && status.state) || 'unknown',
+			hold: (status && status.hold) || null,
+		});
+	}
+	
+	// The library's own page, in a new tab. The sign-in itself is the user's.
+	async handleSignIn() {
+		await Zotero.ProxyPDF.openSignIn();
 	}
 	
 	// The most the queue will fetch in a day. The pace (one a minute) and the pause after
@@ -492,6 +536,8 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 		let enabled = event.target.checked;
 		this.setState({ enabled });
 		Zotero.Prefs.set('proxyPDF.enabled', enabled);
+		// Sent after the change, so the background answers for the new setting
+		this.checkSignIn();
 	}
 	
 	handleLoginURLChange(event) {
@@ -512,9 +558,20 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 					<label htmlFor="proxyPDF-loginURL">{Zotero.getString('preferences_proxyPDF_loginURL')}</label><br/>
 					<input type="text" id="proxyPDF-loginURL" style={{width: "100%"}} disabled={!this.state.enabled}
 						placeholder="https://login.proxy.example.edu/login?url="
-						defaultValue={this.state.loginURL} onChange={this.handleLoginURLChange}/>
+						defaultValue={this.state.loginURL} onChange={this.handleLoginURLChange} onBlur={this.checkSignIn}/>
 				</p>
 				{invalid && <p style={{color: "red"}}>{Zotero.getString('preferences_proxyPDF_loginURL_invalid')}</p>}
+				<p id="proxyPDF-signIn">
+					<b id="proxyPDF-signIn-state" data-state={this.state.session}>{Zotero.getString('proxySignIn_state_' + this.state.session)}</b>
+					{this.state.hold && <span id="proxyPDF-signIn-hold"><br/>{Zotero.getString('preferences_proxyPDF_signIn_hold',
+						new Date(this.state.hold.since).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}</span>}
+					<br/>
+					<input type="button" id="proxyPDF-signIn-button" value={Zotero.getString('proxySignIn_action')}
+						disabled={this.state.session == 'notConfigured'} onClick={this.handleSignIn}/>&nbsp;
+					<input type="button" id="proxyPDF-signIn-check" value={Zotero.getString('preferences_proxyPDF_signIn_check')}
+						disabled={this.state.session == 'notConfigured'} onClick={this.checkSignIn}/>
+					<br/><span style={{opacity: 0.7}}>{Zotero.getString('preferences_proxyPDF_signIn_note')}</span>
+				</p>
 				<p>
 					<label htmlFor="proxyPDF-dailyMax">{Zotero.getString('preferences_proxyPDF_dailyMax')}</label>&nbsp;
 					<input type="number" id="proxyPDF-dailyMax" style={{width: "5em"}} disabled={!this.state.enabled}
