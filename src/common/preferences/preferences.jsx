@@ -579,6 +579,109 @@ Zotero_Preferences.Components.ProxyPDFPreferences = class ProxyPDFPreferences ex
 						defaultValue={this.state.dailyMax} onChange={this.handleDailyMaxChange}/>
 					<br/><span style={{opacity: 0.7}}>{Zotero.getString('preferences_proxyPDF_dailyMax_note')}</span>
 				</p>
+				<Zotero_Preferences.Components.PDFQueueDestination disabled={!this.state.enabled}/>
+			</div>
+		);
+	}
+};
+
+
+/**
+ * Whose PDF queue is worked, Zotero's or that of a Docs server, and the sign-in to the latter.
+ * Not part of Zotero Connector; added 2026-12-17.
+ */
+Zotero_Preferences.Components.PDFQueueDestination = class PDFQueueDestination extends React.Component {
+	constructor(props) {
+		super(props);
+		this.state = {
+			destination: Zotero.Prefs.get('proxyPDF.queue.destination'),
+			address: '',
+			// As Zotero.PDFQueueDocs.getStatus gives it; null until it has
+			docs: null,
+			signingIn: false,
+		};
+		this.handleDestinationChange = this.handleDestinationChange.bind(this);
+		this.handleSignIn = this.handleSignIn.bind(this);
+		this.handleSignOut = this.handleSignOut.bind(this);
+	}
+	
+	async componentDidMount() {
+		let docs = await Zotero.PDFQueueDocs.getStatus();
+		if (!this.unmounted) this.setState({ docs, address: this.state.address || docs.origin });
+	}
+	
+	componentWillUnmount() {
+		this.unmounted = true;
+	}
+	
+	handleDestinationChange(event) {
+		let destination = event.target.value;
+		this.setState({ destination });
+		Zotero.Prefs.set('proxyPDF.queue.destination', destination);
+	}
+	
+	async handleSignIn() {
+		this.setState({ signingIn: true });
+		let docs = null;
+		try {
+			docs = await Zotero.PDFQueueDocs.signIn(this.state.address);
+		}
+		catch (e) {
+			docs = Object.assign(await Zotero.PDFQueueDocs.getStatus(),
+				{ problem: Zotero.getString('preferences_pdfQueue_docs_unfinished') });
+		}
+		if (!this.unmounted) this.setState({ docs, signingIn: false });
+	}
+	
+	async handleSignOut() {
+		let docs = await Zotero.PDFQueueDocs.signOut();
+		if (!this.unmounted) this.setState({ docs });
+	}
+	
+	renderDocs() {
+		let { docs, signingIn, address } = this.state;
+		let state = signingIn
+			? Zotero.getString('preferences_pdfQueue_docs_signingIn')
+			: docs.signedIn
+				? Zotero.getString('preferences_pdfQueue_docs_signedIn', docs.origin)
+				: Zotero.getString('preferences_pdfQueue_docs_signedOut');
+		return (
+			<div id="pdfQueue-docs">
+				<p>
+					<label htmlFor="pdfQueue-docs-address">{Zotero.getString('preferences_pdfQueue_docs_address')}</label><br/>
+					<input type="text" id="pdfQueue-docs-address" style={{width: "100%"}} placeholder="https://docs.example.edu"
+						disabled={signingIn || docs.signedIn} value={address}
+						onChange={event => this.setState({ address: event.target.value })}/>
+				</p>
+				<p>
+					<b id="pdfQueue-docs-state" role="status">{state}</b>
+					{!signingIn && docs.problem && <span id="pdfQueue-docs-problem" style={{color: "red"}}><br/>{docs.problem}</span>}
+					<br/>
+					{docs.signedIn
+						? <input type="button" id="pdfQueue-docs-signOut" value={Zotero.getString('preferences_pdfQueue_docs_signOut')}
+							onClick={this.handleSignOut}/>
+						: <input type="button" id="pdfQueue-docs-signIn" value={Zotero.getString('preferences_pdfQueue_docs_signIn')}
+							disabled={signingIn || !address.trim()} onClick={this.handleSignIn}/>}
+					<br/><span style={{opacity: 0.7}}>{Zotero.getString('preferences_pdfQueue_docs_note')}</span>
+				</p>
+			</div>
+		);
+	}
+	
+	render() {
+		let { destination, docs } = this.state;
+		return (
+			<div>
+				<p>
+					<label htmlFor="pdfQueue-destination">{Zotero.getString('preferences_pdfQueue_destination')}</label>&nbsp;
+					<select id="pdfQueue-destination" disabled={this.props.disabled} value={destination}
+						onChange={this.handleDestinationChange}>
+						<option value="zotero">{Zotero.getString('preferences_pdfQueue_destination_zotero')}</option>
+						<option value="docs">{Zotero.getString('preferences_pdfQueue_destination_docs')}</option>
+					</select>
+					<br/><span style={{opacity: 0.7}}>{Zotero.getString('preferences_pdfQueue_destination_note')}</span>
+				</p>
+				{destination == 'docs' && docs && this.renderDocs()}
 			</div>
 		);
 	}

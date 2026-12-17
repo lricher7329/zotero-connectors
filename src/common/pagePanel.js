@@ -68,7 +68,7 @@ Zotero.PagePanel = new function () {
 	 *     otherwise also { online, plugin } and, when both are true,
 	 *     { inLibrary, itemKey, title, hasPDF, queueStatus, lastError } and, while the
 	 *     PDF is queued, { queuePosition, queueWaiting, queueHold }: its place in the
-	 *     queue and, if nothing is being fetched now, why (Zotero.PDFQueueWorker.getHold)
+	 *     queue and, if nothing is being fetched now, why (Zotero.PDFQueueWorker.getHoldInZotero)
 	 */
 	this.getStatus = async function (options, tab) {
 		// Called from the background with just a tab
@@ -205,7 +205,9 @@ Zotero.PagePanel = new function () {
 		this._setBadge(tab, status);
 		// The status may be a kept answer; what holds the queue is always asked afresh
 		let hold = Zotero.PDFQueueWorker.getHold();
-		if (status.queueStatus == 'queued') status = Object.assign({}, status, { queueHold: hold });
+		if (status.queueStatus == 'queued') {
+			status = Object.assign({}, status, { queueHold: Zotero.PDFQueueWorker.getHoldInZotero() });
+		}
 		return {
 			show: !!(status.doi || status.pmid),
 			status,
@@ -587,7 +589,7 @@ Zotero.PagePanel = new function () {
 		try {
 			let answer = await Zotero.Connector.callMethod('libraryStatus', data);
 			if (answer && answer.queueStatus == 'queued') {
-				answer.queueHold = Zotero.PDFQueueWorker.getHold();
+				answer.queueHold = Zotero.PDFQueueWorker.getHoldInZotero();
 			}
 			return Object.assign({ online: true, plugin: true }, answer);
 		}

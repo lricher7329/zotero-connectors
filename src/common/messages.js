@@ -302,6 +302,13 @@ var MESSAGES = {
 		openSignIn: true,
 		getSignInStatus: true,
 	},
+	PDFQueueDocs: {
+		signIn: {
+			background: {minArgs: 1}
+		},
+		signOut: true,
+		getStatus: true,
+	},
 	PagePanel: {
 		getStatus: {
 			background: {minArgs: 1}

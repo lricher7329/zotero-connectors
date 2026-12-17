@@ -387,6 +387,8 @@ Zotero.Prefs = new function() {
 		// Fetch PDFs for items queued in Zotero (needs the Zotero MCP plugin). Kept slow on
 		// purpose: proxies and publishers treat rapid downloading as abuse.
 		"proxyPDF.queue.enabled": true,
+		// Whose queue is worked: "zotero", or "docs" (see pdfQueueDocs.js)
+		"proxyPDF.queue.destination": "zotero",
 		"proxyPDF.queue.minIntervalSec": 60,
 		"proxyPDF.queue.dailyMax": 50,
 		"proxyPDF.queue.lastRun": 0,
