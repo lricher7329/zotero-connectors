@@ -156,6 +156,7 @@
 		if (hold.reason == 'signIn') return getString('hold_signIn');
 		if (hold.reason == 'paused') return getString('hold_paused', [time]);
 		if (hold.reason == 'off') return getString('hold_off');
+		if (hold.reason == 'docs') return getString('hold_docs');
 		return '';
 	}
 

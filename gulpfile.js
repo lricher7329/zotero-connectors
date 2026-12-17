@@ -127,6 +127,7 @@ var backgroundInclude = [
 	'translate/translator.js',
 	'botBypass.js',
 	'proxyPDF.js',
+	'pdfQueueDocs.js',
 	'pdfQueueWorker.js',
 	'pagePanel.js',
 	'itemSaver_background.js',

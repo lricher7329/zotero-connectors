@@ -641,6 +641,9 @@ describe('PagePanel', function () {
 			card = await show(Object.assign({}, queued, { queueHold: { reason: 'paused', until } }));
 			assert.match(card.detail, /^Fetching is paused until 6:00/);
 
+			card = await show(Object.assign({}, queued, { queueHold: { reason: 'docs' } }));
+			assert.match(card.detail, /^PDFs are being fetched for Docs now/);
+
 			card = await show(Object.assign({}, queued, { queueHold: { reason: 'off' } }));
 			assert.equal(card.detail, 'Automatic PDF fetching is turned off in the settings.');
 		});

@@ -453,6 +453,42 @@
 	"preferences_proxyPDF_dailyMax_note": {
 		"message": "The queue fetches about one a minute. Publishers and library proxies can block an account that downloads systematically, so raise this with care."
 	},
+	"preferences_pdfQueue_destination": {
+		"message": "Work through the PDFs asked for in:"
+	},
+	"preferences_pdfQueue_destination_zotero": {
+		"message": "Zotero"
+	},
+	"preferences_pdfQueue_destination_docs": {
+		"message": "Docs"
+	},
+	"preferences_pdfQueue_destination_note": {
+		"message": "Only the one chosen is worked through. PDFs asked for in the other wait until you choose it again. Saving a page still goes to Zotero."
+	},
+	"preferences_pdfQueue_docs_address": {
+		"message": "Address of Docs"
+	},
+	"preferences_pdfQueue_docs_signIn": {
+		"message": "Sign In to Docs"
+	},
+	"preferences_pdfQueue_docs_signOut": {
+		"message": "Sign Out of Docs"
+	},
+	"preferences_pdfQueue_docs_signedIn": {
+		"message": "Signed in to $1."
+	},
+	"preferences_pdfQueue_docs_signedOut": {
+		"message": "Not signed in to Docs."
+	},
+	"preferences_pdfQueue_docs_signingIn": {
+		"message": "Finish signing in on the page that Docs opened."
+	},
+	"preferences_pdfQueue_docs_unfinished": {
+		"message": "The sign-in was not finished. Try again."
+	},
+	"preferences_pdfQueue_docs_note": {
+		"message": "You sign in on Docs' own page and choose the space that has your reference library. Leave “It may change pages here” ticked, or Offprint can't add PDFs. It never sees your password."
+	},
 	"preferences_proxySettings": {
 		"message": "Proxy Settings"
 	},
@@ -782,6 +818,9 @@
 	},
 	"pagePanel_hold_signIn": {
 		"message": "Waiting for you to sign in to your library proxy."
+	},
+	"pagePanel_hold_docs": {
+		"message": "PDFs are being fetched for Docs now. To fetch Zotero's, choose Zotero in the Proxies settings."
 	},
 	"pagePanel_hold_off": {
 		"message": "Automatic PDF fetching is turned off in the settings."

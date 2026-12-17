@@ -23,11 +23,12 @@
 */
 
 /**
- * Works the PDF queue kept by the Zotero MCP plugin.
+ * Works the PDF queue kept by the Zotero MCP plugin or, if the settings say so, by Docs.
  *
  * Items in Zotero that need a PDF are queued by the plugin. This worker takes one at a time,
  * finds the publisher's PDF through the institutional proxy (Zotero.ProxyPDF), downloads it with
- * the browser's proxy session, and posts it back to Zotero.
+ * the browser's proxy session, and posts it back to Zotero. Docs keeps a queue of the same kind
+ * for its reference libraries (Zotero.PDFQueueDocs; added 2026-12-17). One of the two is worked.
  *
  * It is deliberately slow. Library proxies and publishers treat rapid, repeated downloads as
  * abuse, so there is a minimum gap between downloads, a daily cap, and a pause after repeated
@@ -66,6 +67,42 @@ Zotero.PDFQueueWorker = new function () {
 
 	this._running = false;
 	this._consecutiveBlocks = 0;
+
+	/**
+	 * The queue in Zotero. Zotero.PDFQueueDocs has the same members.
+	 */
+	this._zotero = {
+		offlineOutcome: 'zotero offline',
+		isOnline: () => Zotero.Connector.checkIsOnline(),
+		next: async () => {
+			let response = await Zotero.Connector.callMethod('pdfQueue/next', {});
+			return response && response.entry;
+		},
+		attach: async (entry, url, pdf) => {
+			await Zotero.Connector.callMethod({
+				method: 'pdfQueue/attach',
+				headers: {
+					"Content-Type": "application/pdf",
+					"X-Metadata": JSON.stringify({ itemKey: entry.itemKey, url }),
+				},
+				timeout: DOWNLOAD_TIMEOUT,
+			}, pdf);
+			return true;
+		},
+		fail: (entry, reason, options) => Zotero.Connector.callMethod('pdfQueue/fail', Object.assign({
+			itemKey: entry.itemKey,
+			reason,
+		}, options)),
+		hold: hold => Zotero.Connector.callMethod('pdfQueue/hold', { hold }),
+	};
+
+	this._usesDocs = function () {
+		return Zotero.Prefs.get('proxyPDF.queue.destination') == 'docs';
+	};
+
+	this._getQueue = function () {
+		return this._usesDocs() ? Zotero.PDFQueueDocs : this._zotero;
+	};
 
 	this.init = function () {
 		// Safari's background page can't send the proxy session's cookies
@@ -179,17 +216,18 @@ Zotero.PDFQueueWorker = new function () {
 		let minInterval = Math.max(Zotero.Prefs.get('proxyPDF.queue.minIntervalSec'), 10) * 1000;
 		if (now - Zotero.Prefs.get('proxyPDF.queue.lastRun') < minInterval) return 'waiting';
 		if (this._getDayCount() >= Zotero.Prefs.get('proxyPDF.queue.dailyMax')) return 'daily limit reached';
-		if (!(await Zotero.Connector.checkIsOnline())) return 'zotero offline';
+		// The same one throughout, though the setting may change during a download
+		let queue = this._getQueue();
+		if (!(await queue.isOnline())) return queue.offlineOutcome;
 
 		let entry;
 		try {
-			let response = await Zotero.Connector.callMethod('pdfQueue/next', {});
-			entry = response && response.entry;
+			entry = await queue.next();
 		}
 		catch (e) {
 			// Plugin not installed or disabled. Asking again next minute costs one local
 			// request, and the queue starts working as soon as the plugin is there.
-			if (e.status == 404) {
+			if (e.status == 404 && queue === this._zotero) {
 				return 'queue not available in Zotero';
 			}
 			throw e;
@@ -207,7 +245,7 @@ Zotero.PDFQueueWorker = new function () {
 		// see the requests either way
 		Zotero.Prefs.set('proxyPDF.queue.lastRun', now);
 		this._incrementDayCount();
-		return this._process(entry);
+		return this._process(entry, queue);
 	};
 
 	/**
@@ -249,17 +287,27 @@ Zotero.PDFQueueWorker = new function () {
 		return null;
 	};
 
-	this._process = async function (entry) {
+	/**
+	 * Why nothing queued in Zotero will be fetched right now, for the card
+	 *
+	 * @return {Object|null} As getHold, or { reason: 'docs' } while the queue in Docs is worked
+	 *     instead. Added 2026-12-17.
+	 */
+	this.getHoldInZotero = function () {
+		return this._usesDocs() ? { reason: 'docs' } : this.getHold();
+	};
+
+	this._process = async function (entry, queue) {
 		let result = await Zotero.ProxyPDF._resolve({ DOI: entry.DOI }, null);
 		if (result && result.needsLogin) {
 			// Says nothing about this item, so it doesn't use up one of its attempts
-			await this._fail(entry, result.reason, { countAttempt: false });
+			await this._fail(queue, entry, result.reason, { countAttempt: false });
 			this._holdForSignIn();
 			return `sign-in needed for ${entry.itemKey}`;
 		}
 		this._passedSignIn(result);
 		if (!result || !result.url) {
-			await this._fail(entry, (result && result.reason) || 'No PDF found on the publisher page');
+			await this._fail(queue, entry, (result && result.reason) || 'No PDF found on the publisher page');
 			return `no PDF found for ${entry.itemKey}`;
 		}
 
@@ -306,19 +354,14 @@ Zotero.PDFQueueWorker = new function () {
 					this._pause(BLOCKED_PAUSE);
 				}
 			}
-			await this._fail(entry, problem);
+			await this._fail(queue, entry, problem);
 			return `download failed for ${entry.itemKey}: ${problem}`;
 		}
 		this._consecutiveBlocks = 0;
 
-		await Zotero.Connector.callMethod({
-			method: 'pdfQueue/attach',
-			headers: {
-				"Content-Type": "application/pdf",
-				"X-Metadata": JSON.stringify({ itemKey: entry.itemKey, url: result.url }),
-			},
-			timeout: DOWNLOAD_TIMEOUT,
-		}, pdf);
+		if (!(await queue.attach(entry, result.url, pdf))) {
+			return `PDF not taken for ${entry.itemKey}`;
+		}
 		return `attached PDF to ${entry.itemKey}`;
 	};
 
@@ -421,12 +464,9 @@ Zotero.PDFQueueWorker = new function () {
 		return isPDF ? null : 'Publisher did not return a PDF';
 	};
 
-	this._fail = async function (entry, reason, options = {}) {
+	this._fail = async function (queue, entry, reason, options = {}) {
 		try {
-			await Zotero.Connector.callMethod('pdfQueue/fail', Object.assign({
-				itemKey: entry.itemKey,
-				reason,
-			}, options));
+			await queue.fail(entry, reason, options);
 		}
 		catch (e) {
 			Zotero.debug(`PDFQueueWorker: Could not report failure for ${entry.itemKey}: ${e}`);
@@ -599,7 +639,7 @@ Zotero.PDFQueueWorker = new function () {
 	};
 
 	/**
-	 * Tell Zotero (the MCP plugin) what is holding the queue, so that an agent asking about
+	 * Tell Zotero (the MCP plugin) or Docs what is holding the queue, so that an agent asking about
 	 * its requests can say what the user has to do. Sent when the hold changes, and every few
 	 * minutes while one lasts, which is how the plugin tells a hold from a closed browser.
 	 * A plugin without the endpoint is simply not told.
@@ -607,15 +647,19 @@ Zotero.PDFQueueWorker = new function () {
 	this._reportHold = async function () {
 		let hold = this.getHold();
 		let key = hold ? [hold.reason, hold.since || '', hold.until || ''].join(':') : '';
+		// Docs has not been told what Zotero was
+		if (key && this._usesDocs()) key = `docs:${key}`;
 		let last = Zotero.Prefs.get('proxyPDF.queue.holdReported') || {};
 		let now = Date.now();
 		// With fetching turned off nothing runs, so that is said once and not repeated
 		let again = !!key && hold.reason != 'off' && now - last.time >= HOLD_REPORT_INTERVAL;
 		if (key == (last.key || '') && !again) return;
 		try {
-			await Zotero.Connector.callMethod('pdfQueue/hold', { hold });
+			await this._getQueue().hold(hold);
 		}
 		catch (e) {
+			// Docs has not heard of it: tell it at the next tick
+			if (this._usesDocs()) return;
 			// Zotero closed: tell it at the next tick. An older plugin (404): at the next change.
 			if (!e.status && hold && hold.reason != 'off') return;
 			Zotero.debug(`PDFQueueWorker: Could not report the hold (HTTP ${e.status || 0})`);
