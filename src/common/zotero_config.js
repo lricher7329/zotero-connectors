@@ -28,6 +28,9 @@ const ZOTERO_CONFIG = {
 	DOMAIN_NAME: 'zotero.org',
 	SETTINGS_URL: 'https://repo.zotero.org/settings',
 	REPOSITORY_URL: 'https://repo.zotero.org/repo/',
+	// Offprint: the Zotero Connector release this is based on. The repository picks what it
+	// serves by that version and has nothing for Offprint's own. Change it when merging upstream.
+	REPOSITORY_VERSION: '5.0.218',
 	REPOSITORY_CHECK_INTERVAL: 86400, // 24 hours
 	REPOSITORY_RETRY_INTERVAL: 3600, // 1 hour
 	REPOSITORY_CHANNEL: 'trunk',
